@@ -4,11 +4,14 @@ import {
   getOrCreatePrivateConversation,
   getUserConversationsSummary,
 } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 import { getOnlineCount, getOnlineUserIds } from '@/lib/chat-bus'
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'chat:conv:get', maxNormal: 90, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Chatlarni ko‘rish uchun avval tizimga kiring')
     if (auth.error) return auth.error
 
@@ -26,6 +29,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'chat:conv:post', maxNormal: 25, maxBot: 3, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Shaxsiy chat ochish uchun avval tizimga kiring')
     if (auth.error) return auth.error
 

@@ -2,19 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { findUserByEmailOrUsername } from '@/lib/db'
 import { signToken } from '@/lib/auth'
-import { parseJsonBody, sanitizeUser } from '@/lib/api-helpers'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
+import { checkAuthLockout, clearAuthFailures, recordAuthFailure } from '@/lib/rate-limit'
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const rl = checkRateLimit(`login:${ip}`, 15, 60_000)
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p urinish. ${rl.retryAfterSec} soniyadan keyin qayta urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, {
+      key: 'auth:login',
+      maxNormal: 15,
+      maxBot: 3,
+      windowMs: 60_000,
+    })
+    if (rl) return rl
+
     const parsed = await parseJsonBody<{ email?: unknown; password?: unknown }>(request)
     if (parsed.error) return parsed.error
 
@@ -27,9 +27,21 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const identifier = email.trim().toLowerCase()
+    const lockout = checkAuthLockout(`login:${identifier}`)
+    if (lockout.locked) {
+      return NextResponse.json(
+        {
+          error: `Juda ko‘p noto‘g‘ri urinish. Hisob xavfsizligi uchun ${lockout.retryAfterSec} soniyadan keyin qayta urinib ko‘ring`,
+        },
+        { status: 429, headers: { 'Retry-After': String(lockout.retryAfterSec) } }
+      )
+    }
+
     const user = findUserByEmailOrUsername(email)
 
     if (!user) {
+      recordAuthFailure(`login:${identifier}`)
       return NextResponse.json(
         { error: 'Email/username yoki parol noto‘g‘ri' },
         { status: 401 }
@@ -38,6 +50,7 @@ export async function POST(request: NextRequest) {
 
     const isValid = await bcrypt.compare(password, user.password)
     if (!isValid) {
+      recordAuthFailure(`login:${identifier}`)
       return NextResponse.json(
         { error: 'Email/username yoki parol noto‘g‘ri' },
         { status: 401 }
@@ -51,17 +64,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    clearAuthFailures(`login:${identifier}`)
+
     const token = signToken({
       userId: user.id,
       email: user.email,
       name: user.name,
     })
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       message: 'Muvaffaqiyatli kirdingiz!',
       token,
       user: sanitizeUser(user),
     })
+    return setSessionCookie(res, token)
   } catch (error) {
     console.error('Login error:', error)
     return NextResponse.json(

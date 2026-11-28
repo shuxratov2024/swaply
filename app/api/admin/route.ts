@@ -7,7 +7,14 @@ import {
   getAllTransactions,
   getAllPromoCodes,
   getAdminLogs,
+  getAllSwapsForAdmin,
+  getAllReviewsForAdmin,
+  getCommunityMessagesForAdmin,
   adminDeleteOffer,
+  adminDeleteReview,
+  adminDeleteChatMessage,
+  adminBulkDeleteOffers,
+  adminBulkSetBanned,
   adminAdjustUserCoins,
   updateReportStatus,
   reviewTopUpTransaction,
@@ -22,7 +29,7 @@ import {
   saveSmtpSettings,
   type UserRole,
 } from '@/lib/db'
-import { isAdminUser, parseJsonBody, requireStaff } from '@/lib/api-helpers'
+import { applyRateLimit, isAdminUser, parseJsonBody, requireStaff } from '@/lib/api-helpers'
 import { sendTestSmtpEmail } from '@/lib/mailer'
 
 const VALID_REPORT_STATUSES = new Set(['pending', 'reviewed', 'resolved'])
@@ -30,6 +37,9 @@ const VALID_ROLES = new Set<UserRole>(['admin', 'supporter', 'user'])
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'admin:get', maxNormal: 60, maxBot: 5, windowMs: 60_000 })
+    if (rl) return rl
+
     const staffAuth = requireStaff(request)
     if (staffAuth.error) return staffAuth.error
 
@@ -42,6 +52,9 @@ export async function GET(request: NextRequest) {
     const transactions = getAllTransactions()
     const promoCodes = getAllPromoCodes()
     const logs = getAdminLogs()
+    const swaps = getAllSwapsForAdmin()
+    const reviews = getAllReviewsForAdmin()
+    const communityMessages = getCommunityMessagesForAdmin()
     const smtp = isAdminUser(staffAuth.user) ? getMaskedSmtpSettings() : undefined
 
     return NextResponse.json({
@@ -52,6 +65,9 @@ export async function GET(request: NextRequest) {
       transactions,
       promoCodes,
       logs,
+      swaps,
+      reviews,
+      communityMessages,
       ...(smtp ? { smtp } : {}),
     })
   } catch (error) {
@@ -62,6 +78,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'admin:post', maxNormal: 40, maxBot: 3, windowMs: 60_000 })
+    if (rl) return rl
+
     const staffAuth = requireStaff(request)
     if (staffAuth.error) return staffAuth.error
 
@@ -77,16 +96,44 @@ export async function POST(request: NextRequest) {
 
     const { action } = parsed.data
 
-    // Staff + Admin amallari
+    // Staff + Admin moderation actions
     if (action === 'deleteOffer') {
       const { offerId } = parsed.data
       if (typeof offerId !== 'string' || !offerId) {
         return NextResponse.json({ error: 'offerId kerak' }, { status: 400 })
       }
       const ok = adminDeleteOffer(offerId, actor)
-      if (!ok) {
-        return NextResponse.json({ error: 'Taklif topilmadi' }, { status: 404 })
+      if (!ok) return NextResponse.json({ error: 'Taklif topilmadi' }, { status: 404 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'bulkDeleteOffers') {
+      const { offerIds } = parsed.data
+      if (!Array.isArray(offerIds) || offerIds.length === 0) {
+        return NextResponse.json({ error: 'offerIds massivi kerak' }, { status: 400 })
       }
+      const ids = offerIds.filter((id): id is string => typeof id === 'string')
+      const count = adminBulkDeleteOffers(ids, actor)
+      return NextResponse.json({ success: true, count })
+    }
+
+    if (action === 'deleteReview') {
+      const { reviewId } = parsed.data
+      if (typeof reviewId !== 'string' || !reviewId) {
+        return NextResponse.json({ error: 'reviewId kerak' }, { status: 400 })
+      }
+      const ok = adminDeleteReview(reviewId, actor)
+      if (!ok) return NextResponse.json({ error: 'Sharh topilmadi' }, { status: 404 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'deleteChatMessage') {
+      const { messageId } = parsed.data
+      if (typeof messageId !== 'string' || !messageId) {
+        return NextResponse.json({ error: 'messageId kerak' }, { status: 400 })
+      }
+      const ok = adminDeleteChatMessage(messageId, actor)
+      if (!ok) return NextResponse.json({ error: 'Xabar topilmadi' }, { status: 404 })
       return NextResponse.json({ success: true })
     }
 
@@ -99,9 +146,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'reportId va to‘g‘ri status kerak' }, { status: 400 })
       }
       const ok = updateReportStatus(reportId, status as 'pending' | 'reviewed' | 'resolved', actor)
-      if (!ok) {
-        return NextResponse.json({ error: 'Shikoyat topilmadi' }, { status: 404 })
-      }
+      if (!ok) return NextResponse.json({ error: 'Shikoyat topilmadi' }, { status: 404 })
       return NextResponse.json({ success: true })
     }
 
@@ -111,13 +156,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'userId kerak' }, { status: 400 })
       }
       const result = toggleUserVerified(userId, actor)
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 404 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 404 })
       return NextResponse.json({ success: true, verified: result.verified })
     }
 
-    // Faqat Admin amallari
+    // Admin-only actions
     if (!actorIsAdmin) {
       return NextResponse.json(
         { error: 'Bu amal faqat bosh adminlar uchun ruxsat etilgan' },
@@ -135,9 +178,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'userId va delta (butun son) kerak' }, { status: 400 })
       }
       const newCoins = adminAdjustUserCoins(userId, delta, actor)
-      if (newCoins === null) {
-        return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 })
-      }
+      if (newCoins === null) return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 })
       return NextResponse.json({ success: true, coins: newCoins })
     }
 
@@ -150,9 +191,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'txId va qaror (completed/rejected) kerak' }, { status: 400 })
       }
       const result = reviewTopUpTransaction(txId, decision, actor)
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json({ success: true, transaction: result.transaction, coins: result.coins })
     }
 
@@ -186,9 +225,7 @@ export async function POST(request: NextRequest) {
         },
         actor
       )
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 409 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 409 })
       return NextResponse.json({ success: true, userId: result.user?.id }, { status: 201 })
     }
 
@@ -201,9 +238,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'userId va to‘g‘ri rol kerak' }, { status: 400 })
       }
       const result = updateUserRole(userId, role as UserRole, actor)
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json({ success: true })
     }
 
@@ -213,10 +248,18 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'userId kerak' }, { status: 400 })
       }
       const result = toggleUserBanned(userId, actor)
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json({ success: true, banned: result.banned })
+    }
+
+    if (action === 'bulkBanUsers') {
+      const { userIds, banned } = parsed.data
+      if (!Array.isArray(userIds) || userIds.length === 0 || typeof banned !== 'boolean') {
+        return NextResponse.json({ error: 'userIds va banned kerak' }, { status: 400 })
+      }
+      const ids = userIds.filter((id): id is number => typeof id === 'number' && Number.isInteger(id))
+      const count = adminBulkSetBanned(ids, banned, actor)
+      return NextResponse.json({ success: true, count })
     }
 
     if (action === 'createPromo') {
@@ -234,9 +277,7 @@ export async function POST(request: NextRequest) {
         },
         actor
       )
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json({ success: true, promo: result.promo }, { status: 201 })
     }
 
@@ -277,9 +318,7 @@ export async function POST(request: NextRequest) {
         },
         actor
       )
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 })
-      }
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json({ success: true, smtp: getMaskedSmtpSettings() })
     }
 

@@ -175,6 +175,7 @@ export function ChatWorkspace() {
     emitStopTyping,
     markRead,
     subscribeMessages,
+    subscribeMessageDeleted,
     connect,
   } = useSocket()
 
@@ -276,9 +277,9 @@ export function ChatWorkspace() {
     }
   }, [activeId, authUser, loadAssistant, loadMessages])
 
-  // Real-time message subscription
+  // Real-time message subscription + moderation delete sync
   useEffect(() => {
-    const unsubscribe = subscribeMessages((convId, msg) => {
+    const unsubNew = subscribeMessages((convId, msg) => {
       if (convId === activeId) {
         setMessages((prev) => {
           if (prev.some((m) => m.id === msg.id)) return prev
@@ -288,8 +289,16 @@ export function ChatWorkspace() {
         window.setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 30)
       }
     })
-    return unsubscribe
-  }, [activeId, markRead, subscribeMessages])
+    const unsubDel = subscribeMessageDeleted((convId, messageId) => {
+      if (convId === activeId) {
+        setMessages((prev) => prev.filter((m) => m.id !== messageId))
+      }
+    })
+    return () => {
+      unsubNew()
+      unsubDel()
+    }
+  }, [activeId, markRead, subscribeMessages, subscribeMessageDeleted])
 
   const filteredPrivateChats = useMemo(() => {
     const q = sidebarSearch.trim().toLowerCase()

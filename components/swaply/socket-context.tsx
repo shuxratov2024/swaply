@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { ChatConversationSummary, ChatMessageItem } from './types'
+import type { AppNotification, ChatConversationSummary, ChatMessageItem } from './types'
 
 type TypingPerson = {
   userId: number
@@ -18,6 +18,8 @@ type TypingPerson = {
 }
 
 type MessageListener = (conversationId: string, message: ChatMessageItem) => void
+type NotificationListener = (notification: AppNotification) => void
+type MessageDeletedListener = (conversationId: string, messageId: string) => void
 
 type SocketContextValue = {
   isConnected: boolean
@@ -36,6 +38,8 @@ type SocketContextValue = {
   emitStopTyping: (conversationId: string) => void
   markRead: (conversationId: string) => Promise<void>
   subscribeMessages: (listener: MessageListener) => () => void
+  subscribeNotifications: (listener: NotificationListener) => () => void
+  subscribeMessageDeleted: (listener: MessageDeletedListener) => () => void
   connect: () => void
   disconnect: () => void
 }
@@ -54,6 +58,8 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const abortRef = useRef<AbortController | null>(null)
   const reconnectTimerRef = useRef<number | null>(null)
   const listenersRef = useRef<Set<MessageListener>>(new Set())
+  const notifListenersRef = useRef<Set<NotificationListener>>(new Set())
+  const deletedListenersRef = useRef<Set<MessageDeletedListener>>(new Set())
   const activeUserIdRef = useRef<number | null>(null)
   const typingThrottleRef = useRef<Record<string, number>>({})
 
@@ -152,6 +158,15 @@ export function SocketProvider({ children }: { children: ReactNode }) {
                   listener(evt.conversationId, evt.message)
                 }
                 refreshConversations()
+              } else if (evt.type === 'message_deleted' && evt.messageId) {
+                for (const listener of deletedListenersRef.current) {
+                  listener(evt.conversationId, evt.messageId)
+                }
+                refreshConversations()
+              } else if (evt.type === 'notification' && evt.notification) {
+                for (const listener of notifListenersRef.current) {
+                  listener(evt.notification)
+                }
               } else if (evt.type === 'typing') {
                 if (evt.userId === activeUserIdRef.current) continue
                 setTypingByConv((prev) => {
@@ -302,6 +317,20 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const subscribeNotifications = useCallback((listener: NotificationListener) => {
+    notifListenersRef.current.add(listener)
+    return () => {
+      notifListenersRef.current.delete(listener)
+    }
+  }, [])
+
+  const subscribeMessageDeleted = useCallback((listener: MessageDeletedListener) => {
+    deletedListenersRef.current.add(listener)
+    return () => {
+      deletedListenersRef.current.delete(listener)
+    }
+  }, [])
+
   return (
     <SocketContext.Provider
       value={{
@@ -318,6 +347,8 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         emitStopTyping,
         markRead,
         subscribeMessages,
+        subscribeNotifications,
+        subscribeMessageDeleted,
         connect,
         disconnect,
       }}

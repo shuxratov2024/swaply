@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createSwapRequest, getUserSwaps, updateSwapStatus } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 
-const VALID_NEXT_STATUSES = new Set(['accepted', 'declined', 'completed'])
+const VALID_NEXT_STATUSES = new Set(['accepted', 'declined', 'completed', 'cancelled'])
+const VALID_FORMATS = new Set(['online', 'offline', 'hybrid'])
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'swaps:get', maxNormal: 60, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Almashuvlarni ko‘rish uchun tizimga kiring')
     if (auth.error) return auth.error
 
@@ -20,14 +23,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const rl = checkRateLimit(`swaps:${ip}`, 20, 60_000)
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p so‘rov. ${rl.retryAfterSec} soniyadan keyin urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, { key: 'swaps:post', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
+    if (rl) return rl
 
     const auth = authenticateRequest(request, 'Almashuv taklifi yuborish uchun tizimga kiring')
     if (auth.error) return auth.error
@@ -36,10 +33,12 @@ export async function POST(request: NextRequest) {
       offerId?: unknown
       proposedSkill?: unknown
       message?: unknown
+      format?: unknown
+      scheduleNote?: unknown
     }>(request)
     if (parsed.error) return parsed.error
 
-    const { offerId, proposedSkill, message } = parsed.data
+    const { offerId, proposedSkill, message, format, scheduleNote } = parsed.data
 
     if (typeof offerId !== 'string' || !offerId.trim()) {
       return NextResponse.json({ error: 'Taklif ID si kerak' }, { status: 400 })
@@ -51,6 +50,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Qisqa taklif xabarini yozing' }, { status: 400 })
     }
 
+    const cleanFormat =
+      typeof format === 'string' && VALID_FORMATS.has(format)
+        ? (format as 'online' | 'offline' | 'hybrid')
+        : 'online'
+
     const result = createSwapRequest({
       offerId: offerId.trim(),
       sender: {
@@ -60,6 +64,8 @@ export async function POST(request: NextRequest) {
       },
       proposedSkill,
       message,
+      format: cleanFormat,
+      scheduleNote: typeof scheduleNote === 'string' ? scheduleNote : undefined,
     })
 
     if (!result.success) {
@@ -82,6 +88,9 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'swaps:patch', maxNormal: 30, maxBot: 5, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Almashuv holatini o‘zgartirish uchun tizimga kiring')
     if (auth.error) return auth.error
 
@@ -99,7 +108,7 @@ export async function PATCH(request: NextRequest) {
     const result = updateSwapStatus(
       swapId.trim(),
       { id: auth.user.id, username: auth.user.username },
-      status as 'accepted' | 'declined' | 'completed'
+      status as 'accepted' | 'declined' | 'completed' | 'cancelled'
     )
 
     if (!result.success) {
@@ -115,7 +124,9 @@ export async function PATCH(request: NextRequest) {
           ? 'Almashuv taklifi qabul qilindi!'
           : status === 'declined'
             ? 'Almashuv taklifi rad etildi'
-            : 'Almashuv muvaffaqiyatli yakunlandi! +1 bonus tanga berildi!',
+            : status === 'cancelled'
+              ? 'Almashuv taklifi bekor qilindi'
+              : 'Almashuv muvaffaqiyatli yakunlandi! +1 bonus tanga berildi!',
     })
   } catch (error) {
     console.error('Swaps PATCH error:', error)

@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import { broadcastAll, sendToUser } from '@/lib/chat-bus'
 
 export type UserRole = 'admin' | 'supporter' | 'user'
 
@@ -21,6 +22,7 @@ export type User = {
   telegram?: string
   whatsapp?: string
   unlockedOfferIds?: string[]
+  favoriteOfferIds?: string[]
   lastClaimDate?: string
   createdAt: string
 }
@@ -45,7 +47,9 @@ export type OfferItem = {
   phone?: string
   telegram?: string
   whatsapp?: string
+  paused?: boolean
   createdAt: string
+  updatedAt?: string
 }
 
 export type PublicUser = {
@@ -187,7 +191,9 @@ export type SwapRequest = {
   receiverUsername: string
   proposedSkill: string
   message: string
-  status: 'pending' | 'accepted' | 'declined' | 'completed'
+  format?: 'online' | 'offline' | 'hybrid'
+  scheduleNote?: string
+  status: 'pending' | 'accepted' | 'declined' | 'completed' | 'cancelled'
   createdAt: string
   updatedAt: string
 }
@@ -518,7 +524,11 @@ function normalizeDbData(data: DatabaseSchema): boolean {
       u.gender = 'other'
       modified = true
     }
-    if ((u.username === 'amir' || u.email.includes('amir') || u.id === 2) && u.role !== 'admin') {
+    if (!Array.isArray(u.favoriteOfferIds)) {
+      u.favoriteOfferIds = []
+      modified = true
+    }
+    if (u.username === 'amir' && u.role !== 'admin') {
       u.role = 'admin'
       modified = true
     }
@@ -1377,12 +1387,21 @@ export function searchUsers(query: string, genderFilter?: string): PublicUser[] 
 }
 
 // Offer amallari
-export function getAllOffers(genderFilter?: string, locationFilter?: string, categoryFilter?: string): OfferItem[] {
+export function getAllOffers(
+  genderFilter?: string,
+  locationFilter?: string,
+  categoryFilter?: string,
+  viewerUserId?: number
+): OfferItem[] {
   const db = ensureDbFile()
   const bannedUserIds = new Set(db.users.filter((u) => u.banned).map((u) => u.id))
   const getReviewStat = indexReviewsSummary(db.reviews || [])
   let offers = db.offers
-    .filter((o) => !(o.userId && bannedUserIds.has(o.userId)))
+    .filter((o) => {
+      if (o.userId && bannedUserIds.has(o.userId)) return false
+      if (o.paused && o.userId !== viewerUserId) return false
+      return true
+    })
     .map((o) => {
       const rev = getReviewStat(o.userId, o.username, o.rating || '5.0')
       return {
@@ -1408,18 +1427,99 @@ export function getAllOffers(genderFilter?: string, locationFilter?: string, cat
   return offers
 }
 
+export function getOfferById(offerId: string): OfferItem | undefined {
+  const db = ensureDbFile()
+  const bannedUserIds = new Set(db.users.filter((u) => u.banned).map((u) => u.id))
+  const getReviewStat = indexReviewsSummary(db.reviews || [])
+  const offer = db.offers.find((o) => o.id === offerId && !(o.userId && bannedUserIds.has(o.userId)))
+  if (!offer) return undefined
+  const rev = getReviewStat(offer.userId, offer.username, offer.rating || '5.0')
+  return {
+    ...offer,
+    rating: rev.reviewsCount > 0 ? rev.rating : offer.rating || '5.0',
+    reviewsCount: rev.reviewsCount,
+  }
+}
+
+export function getPublicUserByUsername(username: string): PublicUser | undefined {
+  const clean = username.toLowerCase().trim().replace(/^@/, '')
+  if (!clean) return undefined
+  return getAllPublicUsers().find((u) => u.username.toLowerCase() === clean)
+}
+
+export function getPlatformPublicStats() {
+  const db = ensureDbFile()
+  const activeUsers = (db.users || []).filter((u) => !u.banned).length
+  const bannedIds = new Set((db.users || []).filter((u) => u.banned).map((u) => u.id))
+  const activeOffers = (db.offers || []).filter((o) => !o.paused && !(o.userId && bannedIds.has(o.userId))).length
+  const completedSwaps = (db.swaps || []).filter((s) => s.status === 'completed').length
+  return {
+    totalMembers: activeUsers,
+    activeOffers,
+    completedSwaps,
+  }
+}
+
 export function createOffer(data: Omit<OfferItem, 'id' | 'createdAt'>): OfferItem {
   const db = ensureDbFile()
   const newOffer: OfferItem = {
     ...data,
     location: data.location?.trim() || 'Toshkent',
     gender: data.gender || 'other',
+    paused: false,
     id: `offer-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     createdAt: new Date().toISOString(),
   }
   db.offers.unshift(newOffer)
   writeDbFile(db)
   return newOffer
+}
+
+export function updateOffer(
+  offerId: string,
+  userId: number,
+  updates: Partial<
+    Pick<
+      OfferItem,
+      | 'canTeach'
+      | 'wantsToLearn'
+      | 'category'
+      | 'description'
+      | 'location'
+      | 'gender'
+      | 'phone'
+      | 'telegram'
+      | 'whatsapp'
+      | 'contact'
+      | 'language'
+      | 'paused'
+    >
+  >,
+  isStaff = false
+): { success: boolean; offer?: OfferItem; error?: string } {
+  const db = ensureDbFile()
+  const offer = db.offers.find((o) => o.id === offerId)
+  if (!offer) return { success: false, error: 'Taklif topilmadi' }
+  if (offer.userId !== userId && !isStaff) {
+    return { success: false, error: 'Ushbu taklifni tahrirlash huquqingiz yo‘q' }
+  }
+
+  if (updates.canTeach !== undefined) offer.canTeach = updates.canTeach.trim()
+  if (updates.wantsToLearn !== undefined) offer.wantsToLearn = updates.wantsToLearn.trim()
+  if (updates.category !== undefined) offer.category = updates.category.trim()
+  if (updates.description !== undefined) offer.description = updates.description.trim()
+  if (updates.location !== undefined) offer.location = updates.location.trim() || 'Toshkent'
+  if (updates.gender !== undefined) offer.gender = updates.gender
+  if (updates.language !== undefined) offer.language = updates.language
+  if (updates.phone !== undefined) offer.phone = updates.phone || undefined
+  if (updates.telegram !== undefined) offer.telegram = updates.telegram || undefined
+  if (updates.whatsapp !== undefined) offer.whatsapp = updates.whatsapp || undefined
+  if (updates.contact !== undefined) offer.contact = updates.contact
+  if (updates.paused !== undefined) offer.paused = Boolean(updates.paused)
+  offer.updatedAt = new Date().toISOString()
+
+  writeDbFile(db)
+  return { success: true, offer }
 }
 
 export function deleteOffer(offerId: string, userId: number, isAdmin = false): boolean {
@@ -1431,6 +1531,37 @@ export function deleteOffer(offerId: string, userId: number, isAdmin = false): b
   db.offers.splice(index, 1)
   writeDbFile(db)
   return true
+}
+
+export function toggleUserFavorite(userId: number, offerId: string): { success: boolean; favorites: string[]; added: boolean } {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return { success: false, favorites: [], added: false }
+  if (!Array.isArray(user.favoriteOfferIds)) user.favoriteOfferIds = []
+
+  const exists = user.favoriteOfferIds.includes(offerId)
+  if (exists) {
+    user.favoriteOfferIds = user.favoriteOfferIds.filter((id) => id !== offerId)
+  } else {
+    user.favoriteOfferIds.unshift(offerId)
+    if (user.favoriteOfferIds.length > 200) {
+      user.favoriteOfferIds = user.favoriteOfferIds.slice(0, 200)
+    }
+  }
+  writeDbFile(db)
+  return { success: true, favorites: user.favoriteOfferIds, added: !exists }
+}
+
+export function syncUserFavorites(userId: number, offerIds: string[]): string[] {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return []
+  const validOfferIds = new Set(db.offers.map((o) => o.id))
+  const existing = Array.isArray(user.favoriteOfferIds) ? user.favoriteOfferIds : []
+  const merged = Array.from(new Set([...existing, ...offerIds])).filter((id) => validOfferIds.has(id)).slice(0, 200)
+  user.favoriteOfferIds = merged
+  writeDbFile(db)
+  return merged
 }
 
 export function claimDailyReward(userId: number): { success: boolean; coins?: number; error?: string; alreadyClaimed?: boolean } {
@@ -1519,6 +1650,9 @@ export function getAdminStats() {
   const offers = db.offers || []
   const reports = db.reports || []
   const transactions = db.transactions || []
+  const swaps = db.swaps || []
+  const reviews = db.reviews || []
+  const chatMessages = db.chatMessages || []
 
   let maleCount = 0
   let femaleCount = 0
@@ -1532,7 +1666,7 @@ export function getAdminStats() {
     else if (u.gender === 'female') femaleCount++
     else otherCount++
 
-    if (u.role === 'admin' || u.username === 'amir') adminsCount++
+    if (u.role === 'admin') adminsCount++
     else if (u.role === 'supporter') supportersCount++
     if (u.banned) bannedCount++
   }
@@ -1551,6 +1685,23 @@ export function getAdminStats() {
     }
   }
 
+  const completedSwaps = swaps.filter((s) => s.status === 'completed').length
+
+  // Build last 7 days activity series
+  const dayBuckets: Array<{ date: string; label: string; users: number; offers: number; swaps: number }> = []
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400_000)
+    const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(d)
+    const label = iso.slice(5)
+    dayBuckets.push({
+      date: iso,
+      label,
+      users: users.filter((u) => (u.createdAt || '').startsWith(iso)).length,
+      offers: offers.filter((o) => (o.createdAt || '').startsWith(iso)).length,
+      swaps: swaps.filter((s) => (s.createdAt || '').startsWith(iso)).length,
+    })
+  }
+
   return {
     totalUsers: users.length,
     totalOffers: offers.length,
@@ -1558,6 +1709,10 @@ export function getAdminStats() {
     pendingReports,
     pendingTopups,
     totalRevenueUzs,
+    totalSwaps: swaps.length,
+    completedSwaps,
+    totalReviews: reviews.length,
+    totalChatMessages: chatMessages.length,
     adminsCount,
     supportersCount,
     bannedCount,
@@ -1566,7 +1721,115 @@ export function getAdminStats() {
       female: femaleCount,
       other: otherCount,
     },
+    activity7d: dayBuckets,
   }
+}
+
+export function getAllSwapsForAdmin(): SwapRequest[] {
+  const db = ensureDbFile()
+  return (db.swaps || []).slice(0, 200)
+}
+
+export function getAllReviewsForAdmin(): UserReview[] {
+  const db = ensureDbFile()
+  return (db.reviews || []).slice(0, 200)
+}
+
+export function getCommunityMessagesForAdmin(): ChatMessage[] {
+  const db = ensureDbFile()
+  return (db.chatMessages || [])
+    .filter((m) => m.conversationId === COMMUNITY_CONVERSATION_ID)
+    .slice(-100)
+    .reverse()
+}
+
+export function adminDeleteReview(
+  reviewId: string,
+  actor: { id: number; username: string; role?: UserRole }
+): boolean {
+  const db = ensureDbFile()
+  if (!Array.isArray(db.reviews)) return false
+  const idx = db.reviews.findIndex((r) => r.id === reviewId)
+  if (idx === -1) return false
+  const [removed] = db.reviews.splice(idx, 1)
+  pushAdminLog(
+    db,
+    actor,
+    'Sharh o‘chirildi',
+    `@${removed.targetUsername}`,
+    `Muallif: @${removed.reviewerUsername} (${removed.rating} ★)`
+  )
+  writeDbFile(db)
+  return true
+}
+
+export function adminDeleteChatMessage(
+  messageId: string,
+  actor: { id: number; username: string; role?: UserRole }
+): boolean {
+  const db = ensureDbFile()
+  if (!Array.isArray(db.chatMessages)) return false
+  const idx = db.chatMessages.findIndex((m) => m.id === messageId)
+  if (idx === -1) return false
+  const [removed] = db.chatMessages.splice(idx, 1)
+  pushAdminLog(
+    db,
+    actor,
+    'Chat xabari o‘chirildi',
+    `@${removed.senderUsername}`,
+    removed.text.slice(0, 60)
+  )
+  writeDbFile(db)
+  try {
+    broadcastAll({
+      type: 'message_deleted',
+      conversationId: removed.conversationId,
+      messageId: removed.id,
+    })
+  } catch {}
+  return true
+}
+
+export function adminBulkDeleteOffers(
+  offerIds: string[],
+  actor: { id: number; username: string; role?: UserRole }
+): number {
+  const db = ensureDbFile()
+  const targetSet = new Set(offerIds)
+  const before = db.offers.length
+  db.offers = db.offers.filter((o) => !targetSet.has(o.id))
+  const removedCount = before - db.offers.length
+  if (removedCount > 0) {
+    pushAdminLog(db, actor, 'Ommaviy taklif o‘chirish', `${removedCount} ta taklif`)
+    writeDbFile(db)
+  }
+  return removedCount
+}
+
+export function adminBulkSetBanned(
+  userIds: number[],
+  banned: boolean,
+  actor: { id: number; username: string; role?: UserRole }
+): number {
+  const db = ensureDbFile()
+  const targetSet = new Set(userIds)
+  let changed = 0
+  for (const u of db.users) {
+    if (targetSet.has(u.id) && u.id !== actor.id && u.username !== 'amir' && Boolean(u.banned) !== banned) {
+      u.banned = banned
+      changed++
+    }
+  }
+  if (changed > 0) {
+    pushAdminLog(
+      db,
+      actor,
+      banned ? 'Ommaviy bloklash' : 'Ommaviy blokdan chiqarish',
+      `${changed} ta foydalanuvchi`
+    )
+    writeDbFile(db)
+  }
+  return changed
 }
 
 export function getAdminUsersList(searchQuery?: string) {
@@ -1856,15 +2119,19 @@ export function pushNotification(
   data: Omit<AppNotification, 'id' | 'read' | 'createdAt'>
 ) {
   if (!Array.isArray(db.notifications)) db.notifications = []
-  db.notifications.unshift({
+  const item: AppNotification = {
     ...data,
     id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     read: false,
     createdAt: new Date().toISOString(),
-  })
+  }
+  db.notifications.unshift(item)
   if (db.notifications.length > 1000) {
     db.notifications = db.notifications.slice(0, 1000)
   }
+  try {
+    sendToUser(data.userId, { type: 'notification', notification: item })
+  } catch {}
 }
 
 export function getUserNotifications(userId: number) {
@@ -1931,6 +2198,24 @@ export function upsertUserReview(data: {
     return { success: false, error: 'O‘zingizga o‘zingiz baho bera olmaysiz' }
   }
 
+  // Prevent drive-by fake reviews: require prior contact unlock or swap interaction
+  const reviewerUser = db.users.find((u) => u.id === data.reviewer.id)
+  if (reviewerUser && targetUser) {
+    const unlocked = hasContactUnlockBetween(db, reviewerUser, targetUser)
+    const swapped = (db.swaps || []).some(
+      (s) =>
+        (s.status === 'accepted' || s.status === 'completed') &&
+        ((s.senderId === reviewerUser.id && (s.receiverId === targetUser.id || s.receiverUsername.toLowerCase() === cleanTargetUsername)) ||
+          (s.receiverId === reviewerUser.id && s.senderId === targetUser.id))
+    )
+    if (!unlocked && !swapped) {
+      return {
+        success: false,
+        error: 'Baho qoldirish uchun avval ushbu a‘zo kontaktini oching yoki almashuvni qabul qiling',
+      }
+    }
+  }
+
   const validRating = Math.max(1, Math.min(5, Math.round(data.rating)))
   const cleanComment = data.comment.trim().slice(0, 300)
   if (cleanComment.length < 3) {
@@ -1993,6 +2278,8 @@ export function createSwapRequest(data: {
   sender: Pick<User, 'id' | 'name' | 'username'>
   proposedSkill: string
   message: string
+  format?: 'online' | 'offline' | 'hybrid'
+  scheduleNote?: string
 }): { success: boolean; swap?: SwapRequest; error?: string } {
   const db = ensureDbFile()
   if (!Array.isArray(db.swaps)) db.swaps = []
@@ -2000,6 +2287,9 @@ export function createSwapRequest(data: {
   const offer = db.offers.find((o) => o.id === data.offerId)
   if (!offer) {
     return { success: false, error: 'Taklif topilmadi' }
+  }
+  if (offer.paused) {
+    return { success: false, error: 'Bu taklif muallif tomonidan vaqtincha to‘xtatilgan' }
   }
 
   if (
@@ -2025,6 +2315,7 @@ export function createSwapRequest(data: {
 
   const cleanSkill = data.proposedSkill.trim().slice(0, 100)
   const cleanMsg = data.message.trim().slice(0, 400)
+  const cleanSchedule = data.scheduleNote?.trim().slice(0, 120)
   if (cleanSkill.length < 2 || cleanMsg.length < 4) {
     return { success: false, error: 'Taklif qilayotgan ko‘nikma va xabarni kiriting' }
   }
@@ -2043,6 +2334,8 @@ export function createSwapRequest(data: {
     receiverUsername: receiverUser?.username || offer.username || 'user',
     proposedSkill: cleanSkill,
     message: cleanMsg,
+    format: data.format || 'online',
+    ...(cleanSchedule ? { scheduleNote: cleanSchedule } : {}),
     status: 'pending',
     createdAt: now,
     updatedAt: now,
@@ -2082,7 +2375,7 @@ export function getUserSwaps(userId: number, username?: string) {
 export function updateSwapStatus(
   swapId: string,
   actor: Pick<User, 'id' | 'username'>,
-  nextStatus: 'accepted' | 'declined' | 'completed'
+  nextStatus: 'accepted' | 'declined' | 'completed' | 'cancelled'
 ): { success: boolean; swap?: SwapRequest; coins?: number; error?: string } {
   const db = ensureDbFile()
   if (!Array.isArray(db.swaps)) return { success: false, error: 'Almashuv topilmadi' }
@@ -2095,6 +2388,14 @@ export function updateSwapStatus(
     swap.receiverUsername.toLowerCase() === actor.username.toLowerCase()
   const isSender = swap.senderId === actor.id
 
+  if (nextStatus === 'cancelled') {
+    if (!isSender) {
+      return { success: false, error: 'Faqat taklif yuboruvchi so‘rovni bekor qila oladi' }
+    }
+    if (swap.status !== 'pending') {
+      return { success: false, error: 'Faqat kutilayotgan so‘rovni bekor qilish mumkin' }
+    }
+  }
   if ((nextStatus === 'accepted' || nextStatus === 'declined') && !isReceiver) {
     return { success: false, error: 'Faqat taklif oluvchi qabul qilishi yoki rad etishi mumkin' }
   }
@@ -2139,12 +2440,14 @@ export function updateSwapStatus(
         ? 'qabul qilindi'
         : nextStatus === 'declined'
           ? 'rad etildi'
-          : 'muvaffaqiyatli yakunlandi (+1 ◈ bonus!)'
+          : nextStatus === 'cancelled'
+            ? 'bekor qilindi'
+            : 'muvaffaqiyatli yakunlandi (+1 tanga bonus)'
     pushNotification(db, {
       userId: otherUserId,
       type: 'swap_update',
       title: `Almashuv ${statusText}`,
-      body: `@${actor.username} "${swap.offerCanTeach} ↔ ${swap.proposedSkill}" almashuvini ${statusText}.`,
+      body: `@${actor.username} "${swap.offerCanTeach} / ${swap.proposedSkill}" almashuvini ${statusText}.`,
     })
   }
 

@@ -4,7 +4,7 @@ import {
   getConversationMessages,
   saveChatMessage,
 } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 import { broadcastToConversation } from '@/lib/chat-bus'
 import { checkRateLimit } from '@/lib/rate-limit'
 
@@ -13,6 +13,9 @@ export async function GET(
   context: { params: Promise<{ conversationId: string }> }
 ) {
   try {
+    const rl = applyRateLimit(request, { key: 'chat:msgs:get', maxNormal: 90, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Xabarlarni o‘qish uchun tizimga kiring')
     if (auth.error) return auth.error
 
@@ -43,6 +46,9 @@ export async function POST(
   context: { params: Promise<{ conversationId: string }> }
 ) {
   try {
+    const ipRl = applyRateLimit(request, { key: 'chat:msg:ip', maxNormal: 45, maxBot: 4, windowMs: 60_000 })
+    if (ipRl) return ipRl
+
     const auth = authenticateRequest(request, 'Xabar yuborish uchun tizimga kiring')
     if (auth.error) return auth.error
 

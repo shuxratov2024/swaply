@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { saveChatMessage } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 import { broadcastToConversation } from '@/lib/chat-bus'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 export async function POST(request: NextRequest) {
   try {
+    const ipRl = applyRateLimit(request, { key: 'chat:msg:ip', maxNormal: 45, maxBot: 4, windowMs: 60_000 })
+    if (ipRl) return ipRl
+
     const auth = authenticateRequest(request, 'Xabar yuborish uchun avval tizimga kiring')
     if (auth.error) return auth.error
 

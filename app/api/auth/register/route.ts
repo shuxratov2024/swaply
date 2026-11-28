@@ -2,19 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { findUserByEmail, isUsernameAvailable, createUser, verifyOtpChallenge } from '@/lib/db'
 import { signToken } from '@/lib/auth'
-import { parseJsonBody, sanitizeUser } from '@/lib/api-helpers'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const rl = checkRateLimit(`register:${ip}`, 10, 60_000)
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p so‘rov. ${rl.retryAfterSec} soniyadan keyin urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, {
+      key: 'auth:register',
+      maxNormal: 10,
+      maxBot: 2,
+      windowMs: 60_000,
+    })
+    if (rl) return rl
 
     const parsed = await parseJsonBody<{
       name?: unknown
@@ -23,10 +21,16 @@ export async function POST(request: NextRequest) {
       password?: unknown
       gender?: unknown
       otpCode?: unknown
+      website?: unknown // honeypot anti-bot field
     }>(request)
     if (parsed.error) return parsed.error
 
-    const { name, username, email, password, gender, otpCode } = parsed.data
+    const { name, username, email, password, gender, otpCode, website } = parsed.data
+
+    // Honeypot check: automated bots often populate hidden fields
+    if (typeof website === 'string' && website.trim().length > 0) {
+      return NextResponse.json({ error: 'So‘rov rad etildi' }, { status: 400 })
+    }
 
     if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
       return NextResponse.json(
@@ -111,7 +115,7 @@ export async function POST(request: NextRequest) {
       name: newUser.name,
     })
 
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         message: 'Ro‘yxatdan muvaffaqiyatli o‘tdingiz!',
         token,
@@ -119,6 +123,7 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     )
+    return setSessionCookie(res, token)
   } catch (error) {
     console.error('Register error:', error)
     return NextResponse.json(

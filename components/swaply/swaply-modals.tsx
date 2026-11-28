@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, type FormEvent, type ChangeEvent } from 'react'
 import {
   AlertTriangle,
+  ArrowDownLeft,
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
@@ -493,7 +494,7 @@ export function AuthModal({
         </div>
       )}
 
-      {resetSuccessMsg && <div className="wallet-success-banner" style={{ marginTop: 10, marginBottom: 0 }}>✓ {resetSuccessMsg}</div>}
+      {resetSuccessMsg && <div className="wallet-success-banner" style={{ marginTop: 10, marginBottom: 0 }}>{resetSuccessMsg}</div>}
       {error && <div className="auth-error">{error}</div>}
 
       <form className="modal-form modern-auth-form" onSubmit={handleSubmit}>
@@ -669,8 +670,8 @@ export function AuthModal({
                       </span>
                     )}
                   </div>
-                  {usernameStatus?.error && <small className="username-hint-error">⚠️ {usernameStatus.error}</small>}
-                  {usernameStatus?.available && <small className="username-hint-ok">✓ Bu username mavjud va bo‘sh</small>}
+                  {usernameStatus?.error && <small className="username-hint-error">{usernameStatus.error}</small>}
+                  {usernameStatus?.available && <small className="username-hint-ok">Bu username mavjud va bo‘sh</small>}
                 </div>
 
                 <div className="form-group-modern">
@@ -681,7 +682,7 @@ export function AuthModal({
                       onClick={() => setGender('male')}
                       type="button"
                     >
-                      <span className="gender-icon">👨</span>
+                      <User size={14} />
                       <span>Erkak</span>
                     </button>
                     <button
@@ -689,7 +690,7 @@ export function AuthModal({
                       onClick={() => setGender('female')}
                       type="button"
                     >
-                      <span className="gender-icon">👩</span>
+                      <User size={14} />
                       <span>Ayol</span>
                     </button>
                   </div>
@@ -835,12 +836,13 @@ export function AuthModal({
   )
 }
 
-// ---------------- OFFER MODAL (TAKLIF QO'SHISH) ----------------
+// ---------------- OFFER MODAL (TAKLIF QO'SHISH VA TAHRIRLASH) ----------------
 export function OfferModal({
   userName,
   userAvatar,
   userUsername,
   userGender,
+  initialOffer,
   onClose,
   onSave,
 }: {
@@ -848,8 +850,10 @@ export function OfferModal({
   userAvatar: string
   userUsername?: string
   userGender?: Gender
+  initialOffer?: Offer | null
   onClose: () => void
   onSave: (offer: {
+    id?: string
     canTeach: string
     wantsToLearn: string
     category: string
@@ -861,14 +865,15 @@ export function OfferModal({
     whatsapp?: string
   }) => void
 }) {
-  const [canTeach, setCanTeach] = useState('')
-  const [wantsToLearn, setWantsToLearn] = useState('')
-  const [category, setCategory] = useState('IT & Dasturlash')
-  const [location, setLocation] = useState('Toshkent, Chilonzor')
-  const [description, setDescription] = useState('')
-  const [phone, setPhone] = useState('')
-  const [telegram, setTelegram] = useState(userUsername ? `@${userUsername}` : '')
-  const [whatsapp, setWhatsapp] = useState('')
+  const isEdit = Boolean(initialOffer)
+  const [canTeach, setCanTeach] = useState(initialOffer?.canTeach || '')
+  const [wantsToLearn, setWantsToLearn] = useState(initialOffer?.wantsToLearn || '')
+  const [category, setCategory] = useState(initialOffer?.category || 'IT & Dasturlash')
+  const [location, setLocation] = useState(initialOffer?.location || 'Toshkent, Chilonzor')
+  const [description, setDescription] = useState(initialOffer?.description || '')
+  const [phone, setPhone] = useState(initialOffer?.phone || '')
+  const [telegram, setTelegram] = useState(initialOffer?.telegram || (userUsername ? `@${userUsername}` : ''))
+  const [whatsapp, setWhatsapp] = useState(initialOffer?.whatsapp || '')
   const [error, setError] = useState('')
 
   const locationPresets = [
@@ -896,6 +901,7 @@ export function OfferModal({
     }
 
     onSave({
+      ...(initialOffer?.id ? { id: initialOffer.id } : {}),
       canTeach: canTeach.trim(),
       wantsToLearn: wantsToLearn.trim(),
       category,
@@ -910,10 +916,14 @@ export function OfferModal({
 
   return (
     <ModalFrame
-      description="O‘zingiz bilgan mahoratni boshqalarga taklif qiling va yangi ko‘nikmaga almashing"
+      description={
+        isEdit
+          ? 'Taklif ma’lumotlarini yangilang va saqlang'
+          : 'O‘zingiz bilgan mahoratni boshqalarga taklif qiling va yangi ko‘nikmaga almashing'
+      }
       onClose={onClose}
       size="wide"
-      title="Yangi taklif qo‘shish"
+      title={isEdit ? 'Taklifni tahrirlash' : 'Yangi taklif qo‘shish'}
     >
       <div className="offer-creator-preview">
         <img
@@ -938,7 +948,10 @@ export function OfferModal({
         <div className="skills-input-duo">
           <div className="form-group-modern">
             <label className="form-label" htmlFor="teach-skill">
-              <span className="skill-label-mark teach-mark">↗</span> Qo‘limdan keladi (O‘rgataman) *
+              <span className="skill-label-mark teach-mark">
+                <ArrowUpRight size={12} />
+              </span>
+              Qo‘limdan keladi (O‘rgataman) *
             </label>
             <input
               autoFocus
@@ -954,7 +967,10 @@ export function OfferModal({
 
           <div className="form-group-modern">
             <label className="form-label" htmlFor="learn-skill">
-              <span className="skill-label-mark learn-mark">↘</span> Menga kerak (O‘rganmoqchiman) *
+              <span className="skill-label-mark learn-mark">
+                <ArrowDownLeft size={12} />
+              </span>
+              Menga kerak (O‘rganmoqchiman) *
             </label>
             <input
               className="form-control"
@@ -1084,7 +1100,7 @@ export function OfferModal({
         </div>
 
         <button className="button button-primary submit-offer-btn" type="submit">
-          E‘lonni joylashtirish <ArrowUpRight size={15} />
+          {isEdit ? 'O‘zgarishlarni saqlash' : 'E‘lonni joylashtirish'} <ArrowUpRight size={15} />
         </button>
       </form>
     </ModalFrame>
@@ -1309,7 +1325,7 @@ export function ProfileModal({
               onClick={() => setNextGender('male')}
               type="button"
             >
-              <span className="gender-icon">👨</span>
+              <User size={14} />
               <span>Erkak</span>
             </button>
             <button
@@ -1317,7 +1333,7 @@ export function ProfileModal({
               onClick={() => setNextGender('female')}
               type="button"
             >
-              <span className="gender-icon">👩</span>
+              <User size={14} />
               <span>Ayol</span>
             </button>
           </div>
@@ -1377,19 +1393,21 @@ export function ConfirmUnlockModal({
             onError={(e) => {
               e.currentTarget.src = '/placeholder-user.jpg'
             }}
-            src={offer.avatar}
+            src={offer.avatar || '/placeholder-user.jpg'}
           />
           <div className="confirm-target-meta">
             <h4>{offer.name}</h4>
             <span className="confirm-username">@{offer.username || 'user'}</span>
-            <span className="confirm-teach-pill">↗ {offer.canTeach}</span>
+            <span className="confirm-teach-pill">
+              <ArrowUpRight size={11} /> {offer.canTeach}
+            </span>
           </div>
         </div>
 
         <div className="confirm-price-box">
           <div className="price-row">
             <span>Amal narxi:</span>
-            <strong className="price-val">1 Tanga ◈</strong>
+            <strong className="price-val">1 Tanga</strong>
           </div>
           <div className="price-row">
             <span>Joriy balansingiz:</span>
@@ -1401,9 +1419,9 @@ export function ConfirmUnlockModal({
 
         {!hasEnoughCoins ? (
           <div className="insufficient-coins-box">
-            <p>⚠️ Balansingizda tangalar yetarli emas. Kontaktni ochish uchun hisobingizni to‘ldiring.</p>
+            <p>Balansingizda tangalar yetarli emas. Kontaktni ochish uchun hisobingizni to‘ldiring.</p>
             <button className="button button-primary w-full" onClick={onTopUp} type="button">
-              <Coins size={14} /> Balansni to‘ldirish (Top-up)
+              <Coins size={14} /> Balansni to‘ldirish
             </button>
           </div>
         ) : (
@@ -1421,7 +1439,7 @@ export function ConfirmUnlockModal({
   )
 }
 
-// ---------------- SECURITY NOTICE MODAL (15 SONIYALIK OGOHLANTIRISH) ----------------
+// ---------------- SECURITY NOTICE MODAL ----------------
 export function SecurityNoticeModal({
   onClose,
 }: {
@@ -1449,17 +1467,18 @@ export function SecurityNoticeModal({
           <ShieldAlert size={28} />
         </div>
 
-        <h3 className="security-notice-title">⚠️ Muhim Eslatma & Xavfsizlik</h3>
+        <h3 className="security-notice-title">Muhim Xavfsizlik Eslatmasi</h3>
 
         <div className="security-notice-content">
           <p>
-            Foydalanuvchi bilan <strong>iloji boricha ko‘rishib, ochiq muloqotda gaplashishni</strong> qat’iy tavsiya beramiz.
+            Foydalanuvchi bilan <strong>iloji boricha jamoat joyida yoki ochiq video qo‘ng‘iroqda muloqot qilishni</strong> tavsiya qilamiz.
           </p>
           <p>
-            Shaxsiy muammolar, moliyaviy masalalar hamda foydalanuvchilar o‘rtasidagi o‘zaro muloqot va kelishuvlarga Swaply ma’muriyati javob bermaydi.
+            Oldindan pul o‘tkazmang — Swaply faqat bilimga bilim (pulsiz barter) tamoyilida ishlaydi.
           </p>
           <div className="security-notice-motto">
-            <span>✨ Ogohlik — davr talabi!</span>
+            <ShieldCheck size={14} />
+            <span>Xavfsiz almashuv qoidalariga rioya qiling</span>
           </div>
         </div>
 
@@ -1468,7 +1487,7 @@ export function SecurityNoticeModal({
             Avtomatik yopilish: <strong>{secondsLeft}s</strong>
           </span>
           <button className="button button-primary security-ok-btn" onClick={onClose} type="button">
-            Tushundim (OK)
+            Tushundim
           </button>
         </div>
       </div>
@@ -1559,11 +1578,11 @@ export function ReportModal({
         <label className="form-label">Qoidabuzarlik sababi *</label>
         <div className="report-reasons-list">
           {[
-            { id: 'spam', label: '🚫 Spam yoki tijoriy reklama' },
-            { id: 'scam', label: '⚠️ Firibgarlik yoki shubhali faoliyat' },
-            { id: 'offensive', label: '🤬 Haqoratli yoki nomaqbul so‘zlar' },
-            { id: 'fake', label: '❌ Soxta yoki yolg‘on profil/taklif' },
-            { id: 'other', label: '📝 Boshqa muammo' },
+            { id: 'spam', label: 'Spam yoki tijoriy reklama' },
+            { id: 'scam', label: 'Firibgarlik yoki shubhali faoliyat' },
+            { id: 'offensive', label: 'Haqoratli yoki nomaqbul mazmun' },
+            { id: 'fake', label: 'Soxta yoki yolg‘on profil/taklif' },
+            { id: 'other', label: 'Boshqa muammo' },
           ].map((item) => (
             <label className={`report-reason-item ${reason === item.id ? 'active' : ''}`} key={item.id}>
               <input
@@ -1610,6 +1629,8 @@ export function SwapProposalModal({
   onSuccess: (message: string) => void
 }) {
   const [proposedSkill, setProposedSkill] = useState(offer.wantsToLearn || '')
+  const [format, setFormat] = useState<'online' | 'offline' | 'hybrid'>('online')
+  const [scheduleNote, setScheduleNote] = useState('')
   const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -1637,6 +1658,8 @@ export function SwapProposalModal({
         body: JSON.stringify({
           offerId: offer.id,
           proposedSkill: proposedSkill.trim(),
+          format,
+          scheduleNote: scheduleNote.trim() || undefined,
           message: message.trim(),
         }),
       })
@@ -1688,6 +1711,37 @@ export function SwapProposalModal({
           required
           value={proposedSkill}
         />
+
+        <div className="form-row-duo">
+          <div>
+            <label className="form-label" htmlFor="swap-format">
+              Format
+            </label>
+            <select
+              className="form-control form-select"
+              id="swap-format"
+              onChange={(e) => setFormat(e.target.value as 'online' | 'offline' | 'hybrid')}
+              value={format}
+            >
+              <option value="online">Onlayn (Video)</option>
+              <option value="offline">Oflayn (Uchrashuv)</option>
+              <option value="hybrid">Gibrid</option>
+            </select>
+          </div>
+          <div>
+            <label className="form-label" htmlFor="swap-schedule">
+              Qulay vaqt
+            </label>
+            <input
+              className="form-control"
+              id="swap-schedule"
+              maxLength={80}
+              onChange={(e) => setScheduleNote(e.target.value)}
+              placeholder="Masalan: Seshanba 19:00"
+              value={scheduleNote}
+            />
+          </div>
+        </div>
 
         <label className="form-label" htmlFor="swap-message">
           Qisqa taklif xabari *
@@ -1752,7 +1806,7 @@ export function MySwapsModal({
     loadSwaps()
   }, [])
 
-  async function handleAction(swapId: string, status: 'accepted' | 'declined' | 'completed') {
+  async function handleAction(swapId: string, status: 'accepted' | 'declined' | 'completed' | 'cancelled') {
     const token = localStorage.getItem('swaply_token')
     if (!token) return
     setBusyId(swapId)
@@ -1830,17 +1884,29 @@ export function MySwapsModal({
                       : `${swap.receiverName} (@${swap.receiverUsername})`}
                   </strong>
                   <div className="swap-item-skills">
-                    <span>{swap.offerCanTeach}</span> ↔ <span>{swap.proposedSkill}</span>
+                    <span>{swap.offerCanTeach}</span> / <span>{swap.proposedSkill}</span>
+                    {swap.format && <small> · {swap.format}</small>}
+                    {swap.scheduleNote && <small> · {swap.scheduleNote}</small>}
                   </div>
                 </div>
-                <span className={`tx-status ${swap.status === 'accepted' || swap.status === 'completed' ? 'completed' : swap.status === 'declined' ? 'rejected' : 'pending'}`}>
+                <span
+                  className={`tx-status ${
+                    swap.status === 'accepted' || swap.status === 'completed'
+                      ? 'completed'
+                      : swap.status === 'declined' || swap.status === 'cancelled'
+                        ? 'rejected'
+                        : 'pending'
+                  }`}
+                >
                   {swap.status === 'pending'
                     ? 'Kutilmoqda'
                     : swap.status === 'accepted'
                       ? 'Qabul qilindi'
                       : swap.status === 'completed'
-                        ? 'Yakunlandi ✓'
-                        : 'Rad etildi'}
+                        ? 'Yakunlandi'
+                        : swap.status === 'cancelled'
+                          ? 'Bekor qilindi'
+                          : 'Rad etildi'}
                 </span>
               </div>
 
@@ -1869,6 +1935,17 @@ export function MySwapsModal({
                     </button>
                   </>
                 )}
+                {tab === 'outgoing' && swap.status === 'pending' && (
+                  <button
+                    className="button button-cream"
+                    disabled={busyId === swap.id}
+                    onClick={() => handleAction(swap.id, 'cancelled')}
+                    style={{ minHeight: 34, padding: '0 12px', fontSize: 11 }}
+                    type="button"
+                  >
+                    Bekor qilish
+                  </button>
+                )}
                 {swap.status === 'accepted' && (
                   <button
                     className="button button-primary"
@@ -1877,7 +1954,7 @@ export function MySwapsModal({
                     style={{ minHeight: 34, padding: '0 12px', fontSize: 11 }}
                     type="button"
                   >
-                    <Sparkles size={13} /> Almashuv yakunlandi (+1 ◈)
+                    <Check size={13} /> Almashuv yakunlandi (+1 tanga)
                   </button>
                 )}
               </div>
@@ -2036,9 +2113,9 @@ export function PublicProfileModal({
             <span>
               <Tag size={12} /> {memberOffers.length} ta faol taklif
             </span>
-            {member.gender && (
+            {member.gender && member.gender !== 'other' && (
               <span>
-                {member.gender === 'male' ? '👨 Erkak' : member.gender === 'female' ? '👩 Ayol' : ''}
+                <User size={12} /> {member.gender === 'male' ? 'Erkak' : 'Ayol'}
               </span>
             )}
           </div>
@@ -2060,16 +2137,24 @@ export function PublicProfileModal({
                 <div className="public-offer-card" key={offer.id}>
                   <div className="public-offer-skills">
                     <div className="pos-skill">
-                      <span className="teach-mark">↗</span> O‘rgatadi: <strong>{offer.canTeach}</strong>
+                      <span className="teach-mark">
+                        <ArrowUpRight size={12} />
+                      </span>{' '}
+                      O‘rgatadi: <strong>{offer.canTeach}</strong>
                     </div>
                     <div className="pos-skill">
-                      <span className="learn-mark">↘</span> O‘rganadi: <strong>{offer.wantsToLearn}</strong>
+                      <span className="learn-mark">
+                        <ArrowDownLeft size={12} />
+                      </span>{' '}
+                      O‘rganadi: <strong>{offer.wantsToLearn}</strong>
                     </div>
                   </div>
                   <p className="public-offer-desc">{offer.description}</p>
                   <div className="public-offer-bottom">
                     <span className="offer-category">{offer.category}</span>
-                    <span className="offer-loc-tag">📍 {offer.location || 'Toshkent'}</span>
+                    <span className="offer-loc-tag">
+                      <MapPin size={11} /> {offer.location || 'Toshkent'}
+                    </span>
                     <div className="card-footer-cta-group">
                       {onProposeSwap && !isOwnProfile && (
                         <button
@@ -2083,7 +2168,7 @@ export function PublicProfileModal({
                       {isRevealed ? (
                         <>
                           <span className="contact-unlocked-badge">
-                            ✓ {offer.telegram || offer.phone || offer.contact || 'Ochiq'}
+                            <Check size={12} /> {offer.telegram || offer.phone || offer.contact || 'Ochiq'}
                           </span>
                           {!isOwnProfile && member.id > 0 && onStartChat && (
                             <button
@@ -2101,7 +2186,7 @@ export function PublicProfileModal({
                           onClick={() => onUnlockContact(offer)}
                           type="button"
                         >
-                          <UnlockKeyhole size={13} /> Kontaktni ochish (1 ◈)
+                          <UnlockKeyhole size={13} /> Kontaktni ochish (1 tanga)
                         </button>
                       )}
                     </div>
@@ -2140,7 +2225,7 @@ export function PublicProfileModal({
             </div>
 
             {reviewError && <div className="auth-error">{reviewError}</div>}
-            {reviewSuccess && <div className="wallet-success-banner">✓ {reviewSuccess}</div>}
+            {reviewSuccess && <div className="wallet-success-banner">{reviewSuccess}</div>}
 
             <div className="review-input-row">
               <input
@@ -2383,14 +2468,16 @@ export function WalletModal({
           <span className="wallet-badge">
             <Coins size={14} /> Tanga Balansi
           </span>
-          <span className="wallet-currency">1 ◈ = 1,000 UZS</span>
+          <span className="wallet-currency">1 tanga = 1,000 UZS</span>
         </div>
         <div className="wallet-balance">
-          <span className="wallet-coins-num">{coins}</span>
-          <span className="wallet-coins-symbol">◈</span>
+          <span className="wallet-coins-num tabular-nums">{coins}</span>
+          <span className="wallet-coins-symbol">
+            <Coins size={24} />
+          </span>
         </div>
         <div className="wallet-bottom">
-          <span className="wallet-note">1 ta kontakt ochish = 1 ta tanga • Promo-kod: WELCOME (+3 ◈)</span>
+          <span className="wallet-note">1 kontakt ochish = 1 tanga · Promo-kod: WELCOME (+3 tanga)</span>
         </div>
       </div>
 
@@ -2401,13 +2488,14 @@ export function WalletModal({
           <div className="packs-title">1. Tanga paketini tanlang:</div>
           <div className="coin-packs-grid coin-packs-grid-4">
             {packs.map((pack) => (
-              <div
+              <button
                 className={`coin-pack-card ${selectedPack.id === pack.id ? 'pack-selected' : ''}`}
                 key={pack.id}
                 onClick={() => {
                   setSelectedPackId(pack.id)
                   if (promoCode.trim()) setPromoStatus(null)
                 }}
+                type="button"
               >
                 {pack.badge && (
                   <span className={`pack-popular-badge ${pack.popular ? 'is-popular' : ''}`}>
@@ -2415,13 +2503,13 @@ export function WalletModal({
                   </span>
                 )}
                 <div className="pack-title-label">{pack.title}</div>
-                <div className="pack-amount">
+                <div className="pack-amount tabular-nums">
                   {pack.baseCoins}
-                  {pack.bonusCoins > 0 && <span className="pack-bonus-plus">+{pack.bonusCoins}</span>} ◈
+                  {pack.bonusCoins > 0 && <span className="pack-bonus-plus">+{pack.bonusCoins}</span>} tanga
                 </div>
-                <div className="pack-price">{pack.priceUzs.toLocaleString()} UZS</div>
+                <div className="pack-price tabular-nums">{pack.priceUzs.toLocaleString()} UZS</div>
                 <div className="pack-sub-note">{pack.subtitle}</div>
-              </div>
+              </button>
             ))}
           </div>
 
@@ -2432,7 +2520,7 @@ export function WalletModal({
                 setPromoCode(e.target.value.toUpperCase())
                 setPromoStatus(null)
               }}
-              placeholder="Promo-kod (masalan: WELCOME yoki SWAPLY20)"
+              placeholder="Promo-kod (WELCOME yoki SWAPLY20)"
               type="text"
               value={promoCode}
             />
@@ -2470,7 +2558,7 @@ export function WalletModal({
             }}
             type="button"
           >
-            To‘lovga o‘tish ({selectedPack.priceUzs.toLocaleString()} UZS → +{finalTotalCoins} ◈)
+            To‘lovga o‘tish ({selectedPack.priceUzs.toLocaleString()} UZS · +{finalTotalCoins} tanga)
             <ArrowUpRight size={15} />
           </button>
         </>
@@ -2486,7 +2574,7 @@ export function WalletModal({
             {promoBonus > 0 && (
               <div className="invoice-row">
                 <span>Promo-kod ({promoCode.toUpperCase()}):</span>
-                <strong className="invoice-bonus">+{promoBonus} bonus ◈</strong>
+                <strong className="invoice-bonus">+{promoBonus} bonus tanga</strong>
               </div>
             )}
             <div className="invoice-row">
@@ -2495,7 +2583,7 @@ export function WalletModal({
             </div>
             <div className="invoice-row invoice-total">
               <span>Jami olinadigan tanga:</span>
-              <strong>+{finalTotalCoins} ◈</strong>
+              <strong>+{finalTotalCoins} tanga</strong>
             </div>
             <div className="invoice-row invoice-total">
               <span>To‘lov summasi:</span>
@@ -2540,12 +2628,12 @@ export function WalletModal({
       {step === 'submitted' && submittedInfo && (
         <div className="wallet-submitted-card">
           <div className="wallet-success-banner">
-            ✓ Buyurtma <strong>#{submittedInfo.id}</strong> yuborildi!
+            <Check size={14} /> Buyurtma <strong>#{submittedInfo.id}</strong> yuborildi!
           </div>
           <p className="wallet-submitted-desc">
             <strong>{submittedInfo.amountUzs.toLocaleString()} UZS</strong> to‘lov so‘rovingiz tekshiruvga
-            yuborildi. Admin tasdiqlashi bilan hisobingizga <strong>+{submittedInfo.coinsDelta} ◈</strong>{' '}
-            tanga qo‘shiladi.
+            yuborildi. Admin tasdiqlashi bilan hisobingizga <strong>+{submittedInfo.coinsDelta} tanga</strong>{' '}
+            qo‘shiladi.
           </p>
           <button
             className="button button-primary wallet-buy-btn"
@@ -2566,13 +2654,13 @@ export function WalletModal({
                 <div>
                   <strong>{tx.note || tx.packTitle || tx.type}</strong>
                   <small>
-                    {tx.provider ? `${tx.provider.toUpperCase()} • ` : ''}
+                    {tx.provider ? `${tx.provider.toUpperCase()} · ` : ''}
                     {tx.amountUzs > 0 ? `${tx.amountUzs.toLocaleString()} UZS` : 'Tanga amali'}
                   </small>
                 </div>
                 <div className="wallet-history-right">
                   <span className={tx.coinsDelta >= 0 ? 'tx-plus' : 'tx-minus'}>
-                    {tx.coinsDelta >= 0 ? `+${tx.coinsDelta}` : tx.coinsDelta} ◈
+                    {tx.coinsDelta >= 0 ? `+${tx.coinsDelta}` : tx.coinsDelta} tanga
                   </span>
                   <span className={`tx-status ${tx.status}`}>
                     {tx.status === 'pending' ? 'Kutilmoqda' : tx.status === 'completed' ? 'Tasdiqlandi' : 'Rad etildi'}

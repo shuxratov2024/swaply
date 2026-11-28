@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { claimDailyReward } from '@/lib/db'
-import { authenticateRequest } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest } from '@/lib/api-helpers'
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'coins:claim', maxNormal: 15, maxBot: 2, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(
       request,
       "Tangalarni olish uchun ro'yxatdan o'ting yoki tizimga kiring"

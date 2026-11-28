@@ -22,7 +22,15 @@ export type Offer = {
   phone?: string
   telegram?: string
   whatsapp?: string
+  paused?: boolean
   createdAt?: string
+  updatedAt?: string
+}
+
+export type PlatformStats = {
+  totalMembers: number
+  activeOffers: number
+  completedSwaps: number
 }
 
 export type UserRole = 'admin' | 'supporter' | 'user'
@@ -92,7 +100,9 @@ export type SwapRequest = {
   receiverUsername: string
   proposedSkill: string
   message: string
-  status: 'pending' | 'accepted' | 'declined' | 'completed'
+  format?: 'online' | 'offline' | 'hybrid'
+  scheduleNote?: string
+  status: 'pending' | 'accepted' | 'declined' | 'completed' | 'cancelled'
   createdAt: string
   updatedAt: string
 }

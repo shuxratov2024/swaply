@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getReviewsForUser, upsertUserReview } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'reviews:get', maxNormal: 80, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
     const { searchParams } = new URL(request.url)
     const username = searchParams.get('username') || undefined
     const userIdParam = searchParams.get('userId')
@@ -28,14 +29,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const rl = checkRateLimit(`reviews:${ip}`, 20, 60_000)
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p so‘rov. ${rl.retryAfterSec} soniyadan keyin urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, { key: 'reviews:post', maxNormal: 15, maxBot: 2, windowMs: 60_000 })
+    if (rl) return rl
 
     const auth = authenticateRequest(request, 'Baho berish uchun avval tizimga kiring')
     if (auth.error) return auth.error

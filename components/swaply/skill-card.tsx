@@ -1,16 +1,23 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
   BadgeCheck,
   Check,
+  Coins,
   Copy,
   Flag,
   Heart,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
+  Pause,
+  Pencil,
   Phone,
+  Play,
   Send,
   Share2,
   Star,
@@ -27,6 +34,8 @@ export function SkillCard({
   isOwner,
   isBookmarked,
   onUnlock,
+  onEdit,
+  onTogglePause,
   onDelete,
   onToggleBookmark,
   onViewAuthorProfile,
@@ -41,6 +50,8 @@ export function SkillCard({
   isOwner?: boolean
   isBookmarked?: boolean
   onUnlock: (offer: Offer) => void
+  onEdit?: (offer: Offer) => void
+  onTogglePause?: (offer: Offer) => void
   onDelete?: (offerId: string) => void
   onToggleBookmark?: (offerId: string) => void
   onViewAuthorProfile?: (offer: Offer) => void
@@ -52,9 +63,23 @@ export function SkillCard({
   const [copied, setCopied] = useState(false)
   const [copiedUsername, setCopiedUsername] = useState(false)
   const [shared, setShared] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const text = copy[locale]
 
   const isUnlocked = revealed || isOwner
+  const displayUsername = offer.username || offer.name.toLowerCase().replace(/\s+/g, '_')
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function handleOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [menuOpen])
 
   function handleCopyUsername(e: React.MouseEvent) {
     e.stopPropagation()
@@ -75,7 +100,6 @@ export function SkillCard({
     setTimeout(() => setCopied(false), 2000)
   }
 
-  // Telegram link generator
   const telegramHref = offer.telegram
     ? offer.telegram.startsWith('http')
       ? offer.telegram
@@ -84,30 +108,22 @@ export function SkillCard({
       ? `https://t.me/${offer.contact.replace('@', '').trim()}`
       : null
 
-  // WhatsApp link generator
   const whatsappHref = offer.whatsapp
     ? offer.whatsapp.startsWith('http')
       ? offer.whatsapp
       : `https://wa.me/${offer.whatsapp.replace(/[^0-9]/g, '')}`
     : null
 
-  // Phone link generator
   const phoneHref = offer.phone ? `tel:${offer.phone.replace(/[^0-9+]/g, '')}` : null
 
-  const displayUsername = offer.username || offer.name.toLowerCase().replace(/\s+/g, '_')
-
   return (
-    <article className={`offer-card surface-card ${isOwner ? 'offer-card-owner' : ''}`}>
+    <article className={`offer-card surface-card ${isOwner ? 'offer-card-owner' : ''} ${offer.paused ? 'offer-card-paused' : ''}`}>
       <div className="offer-card-header">
-        <div
-          className="offer-user cursor-pointer"
+        <button
+          className="offer-user offer-user-btn"
           onClick={() => onViewAuthorProfile?.(offer)}
-          role="button"
-          tabIndex={0}
           title={`${offer.name} profilini ko‘rish`}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onViewAuthorProfile?.(offer)
-          }}
+          type="button"
         >
           <div className="card-avatar-wrap">
             <img
@@ -116,55 +132,53 @@ export function SkillCard({
               onError={(event) => {
                 event.currentTarget.src = '/placeholder-user.jpg'
               }}
-              src={offer.avatar}
+              src={offer.avatar || '/placeholder-user.jpg'}
             />
-            {offer.verified && (
-              <span aria-label={text.verified} className="verified-dot">
-                <BadgeCheck aria-hidden="true" size={12} />
-              </span>
-            )}
           </div>
           <div className="user-meta">
             <div className="user-name-line">
               <h3>{offer.name}</h3>
               {offer.verified && <BadgeCheck aria-label={text.verified} className="verified-icon" size={14} />}
+              {offer.paused && <span className="paused-badge">To‘xtatilgan</span>}
             </div>
             <div className="user-subline">
-              <button
+              <span
                 className="card-username-badge card-username-copy"
                 onClick={handleCopyUsername}
+                role="button"
+                tabIndex={0}
                 title={`@${displayUsername} nusxalash`}
-                type="button"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleCopyUsername(e as unknown as React.MouseEvent)
+                }}
               >
                 @{displayUsername}
                 {copiedUsername ? <Check size={10} /> : <Copy size={10} />}
-              </button>
-              {offer.gender === 'male' && <span className="gender-tag male" title="Erkak">👨 Erkak</span>}
-              {offer.gender === 'female' && <span className="gender-tag female" title="Ayol">👩 Ayol</span>}
+              </span>
               <i />
               <span>
                 <MapPin aria-hidden="true" size={11} /> {offer.location || 'Toshkent'}
               </span>
-              {isOwner && <span className="owner-badge">Sizning e‘loningiz</span>}
+              {isOwner && <span className="owner-badge">Sizniki</span>}
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="card-header-actions">
-          {onReport && !isOwner && (
-            <button
-              aria-label="Shikoyat qilish"
-              className="card-report-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                onReport(offer)
-              }}
-              title="Shikoyat qilish"
-              type="button"
-            >
-              <Flag size={13} />
-            </button>
-          )}
+          <button
+            className="rating"
+            onClick={(e) => {
+              e.stopPropagation()
+              onViewAuthorProfile?.(offer)
+            }}
+            title="Reyting va sharhlarni ko‘rish"
+            type="button"
+          >
+            <Star aria-hidden="true" fill="currentColor" size={12} /> {offer.rating}
+            {typeof offer.reviewsCount === 'number' && offer.reviewsCount > 0 && (
+              <small style={{ opacity: 0.7 }}>({offer.reviewsCount})</small>
+            )}
+          </button>
 
           {onToggleBookmark && (
             <button
@@ -177,64 +191,114 @@ export function SkillCard({
               title={isBookmarked ? 'Sevimlilardan o‘chirish' : 'Sevimlilarga saqlash'}
               type="button"
             >
-              <Heart fill={isBookmarked ? '#ef4444' : 'none'} size={14} />
+              <Heart fill={isBookmarked ? 'currentColor' : 'none'} size={14} />
             </button>
           )}
 
-          {onShare && (
+          <div className="card-more-wrap" ref={menuRef}>
             <button
-              aria-label="Taklif havolasini ulashish"
+              aria-expanded={menuOpen}
+              aria-label="Qo‘shimcha amallar"
               className="card-report-btn"
               onClick={(e) => {
                 e.stopPropagation()
-                onShare(offer)
-                setShared(true)
-                setTimeout(() => setShared(false), 1800)
+                setMenuOpen((v) => !v)
               }}
-              title="Havolani nusxalash"
               type="button"
             >
-              {shared ? <Check size={13} /> : <Share2 size={13} />}
+              <MoreHorizontal size={14} />
             </button>
-          )}
 
-          <span
-            className="rating"
-            onClick={(e) => {
-              e.stopPropagation()
-              onViewAuthorProfile?.(offer)
-            }}
-            role="button"
-            style={{ cursor: 'pointer' }}
-            title="Reyting va sharhlarni ko‘rish"
-          >
-            <Star aria-hidden="true" fill="currentColor" size={12} /> {offer.rating}
-            {typeof offer.reviewsCount === 'number' && offer.reviewsCount > 0 && (
-              <small style={{ opacity: 0.7 }}>({offer.reviewsCount})</small>
+            {menuOpen && (
+              <div className="card-action-menu surface-card">
+                {onShare && (
+                  <button
+                    className="card-menu-item"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onShare(offer)
+                      setShared(true)
+                      setTimeout(() => setShared(false), 1800)
+                      setMenuOpen(false)
+                    }}
+                    type="button"
+                  >
+                    {shared ? <Check size={13} /> : <Share2 size={13} />}
+                    <span>Havolani nusxalash</span>
+                  </button>
+                )}
+
+                {isOwner && onEdit && (
+                  <button
+                    className="card-menu-item"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMenuOpen(false)
+                      onEdit(offer)
+                    }}
+                    type="button"
+                  >
+                    <Pencil size={13} />
+                    <span>Tahrirlash</span>
+                  </button>
+                )}
+
+                {isOwner && onTogglePause && (
+                  <button
+                    className="card-menu-item"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMenuOpen(false)
+                      onTogglePause(offer)
+                    }}
+                    type="button"
+                  >
+                    {offer.paused ? <Play size={13} /> : <Pause size={13} />}
+                    <span>{offer.paused ? 'Faollashtirish' : 'Vaqtincha to‘xtatish'}</span>
+                  </button>
+                )}
+
+                {isOwner && onDelete && (
+                  <button
+                    className="card-menu-item is-danger"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMenuOpen(false)
+                      onDelete(offer.id)
+                    }}
+                    type="button"
+                  >
+                    <Trash2 size={13} />
+                    <span>O‘chirish</span>
+                  </button>
+                )}
+
+                {!isOwner && onReport && (
+                  <button
+                    className="card-menu-item is-danger"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMenuOpen(false)
+                      onReport(offer)
+                    }}
+                    type="button"
+                  >
+                    <Flag size={13} />
+                    <span>Shikoyat qilish</span>
+                  </button>
+                )}
+              </div>
             )}
-          </span>
-
-          {isOwner && onDelete && (
-            <button
-              aria-label="Taklifni o‘chirish"
-              className="card-delete-button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onDelete(offer.id)
-              }}
-              title="E‘lonni o‘chirish"
-              type="button"
-            >
-              <Trash2 size={13} />
-            </button>
-          )}
+          </div>
         </div>
       </div>
 
       <div className="offer-skills">
         <div className="skill-block">
           <div className="skill-label">
-            <span className="skill-label-mark teach-mark">↗</span>
+            <span className="skill-label-mark teach-mark">
+              <ArrowUpRight size={12} />
+            </span>
             {text.teach}
           </div>
           <div className="skill-value skill-value-teach">{offer.canTeach}</div>
@@ -244,7 +308,9 @@ export function SkillCard({
         </div>
         <div className="skill-block">
           <div className="skill-label">
-            <span className="skill-label-mark learn-mark">↘</span>
+            <span className="skill-label-mark learn-mark">
+              <ArrowDownLeft size={12} />
+            </span>
             {text.learn}
           </div>
           <div className="skill-value skill-value-learn">{offer.wantsToLearn}</div>
@@ -268,7 +334,13 @@ export function SkillCard({
                   title="Telegram orqali bog‘lanish"
                 >
                   <Send size={11} />
-                  <span>{offer.telegram ? (offer.telegram.startsWith('@') ? offer.telegram : `@${offer.telegram}`) : 'Telegram'}</span>
+                  <span>
+                    {offer.telegram
+                      ? offer.telegram.startsWith('@')
+                        ? offer.telegram
+                        : `@${offer.telegram}`
+                      : 'Telegram'}
+                  </span>
                 </a>
               )}
               {whatsappHref && (
@@ -304,7 +376,7 @@ export function SkillCard({
                 type="button"
               >
                 <MessageCircle size={12} />
-                <span>{locale === 'RU' ? 'Начать чат' : locale === 'EN' ? 'Start Chat' : 'Chatni boshlash'}</span>
+                <span>{locale === 'RU' ? 'Чат' : locale === 'EN' ? 'Chat' : 'Chat'}</span>
               </button>
             )}
 
@@ -338,7 +410,10 @@ export function SkillCard({
               onClick={() => onUnlock(offer)}
               type="button"
             >
-              <UnlockKeyhole aria-hidden="true" size={13} /> {text.contact} <span className="contact-price">1 ◈</span>
+              <UnlockKeyhole aria-hidden="true" size={13} /> {text.contact}{' '}
+              <span className="contact-price">
+                1 <Coins size={11} />
+              </span>
             </button>
           </div>
         )}

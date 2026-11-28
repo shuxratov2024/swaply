@@ -2,18 +2,29 @@ import { NextRequest, NextResponse } from 'next/server'
 import {
   getAllOffers,
   createOffer,
+  updateOffer,
   deleteOffer,
   findUserById,
   sanitizeOfferForViewer,
+  getPlatformPublicStats,
 } from '@/lib/db'
 import { verifyToken } from '@/lib/auth'
-import { authenticateRequest, isStaffUser, parseJsonBody } from '@/lib/api-helpers'
+import {
+  applyRateLimit,
+  authenticateRequest,
+  extractRequestToken,
+  isStaffUser,
+  parseJsonBody,
+} from '@/lib/api-helpers'
 
 const VALID_LANGUAGES = new Set(['UZ', 'RU', 'EN'])
 const VALID_GENDERS = new Set(['male', 'female', 'other'])
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'offers:get', maxNormal: 100, maxBot: 15, windowMs: 60_000 })
+    if (rl) return rl
+
     const { searchParams } = new URL(request.url)
     const category = searchParams.get('category')
     const search = searchParams.get('search')?.toLowerCase().trim()
@@ -21,7 +32,17 @@ export async function GET(request: NextRequest) {
     const gender = searchParams.get('gender')
     const location = searchParams.get('location')
 
-    let offers = getAllOffers(gender || undefined, location || undefined, category || undefined)
+    let viewerUser = null
+    const token = extractRequestToken(request)
+    if (token) {
+      const payload = verifyToken(token)
+      if (payload) {
+        const found = findUserById(payload.userId)
+        if (found && !found.banned) viewerUser = found
+      }
+    }
+
+    let offers = getAllOffers(gender || undefined, location || undefined, category || undefined, viewerUser?.id)
 
     if (userIdParam) {
       const parsedUserId = parseInt(userIdParam, 10)
@@ -37,18 +58,9 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    let viewerUser = null
-    const authHeader = request.headers.get('authorization')
-    if (authHeader?.startsWith('Bearer ')) {
-      const payload = verifyToken(authHeader.slice(7).trim())
-      if (payload) {
-        const found = findUserById(payload.userId)
-        if (found && !found.banned) viewerUser = found
-      }
-    }
-
     return NextResponse.json({
       offers: offers.map((offer) => sanitizeOfferForViewer(offer, viewerUser)),
+      stats: getPlatformPublicStats(),
     })
   } catch (error) {
     console.error('Offers GET error:', error)
@@ -58,6 +70,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'offers:post', maxNormal: 12, maxBot: 2, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(
       request,
       'Taklif qo‘shishingiz uchun ro‘yxatdan o‘ting yoki o‘z hisobingizga kiring'
@@ -161,8 +176,94 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export async function PATCH(request: NextRequest) {
+  try {
+    const rl = applyRateLimit(request, { key: 'offers:patch', maxNormal: 25, maxBot: 4, windowMs: 60_000 })
+    if (rl) return rl
+
+    const auth = authenticateRequest(request, 'Taklifni tahrirlash uchun tizimga kiring')
+    if (auth.error) return auth.error
+
+    const parsed = await parseJsonBody<{
+      id?: unknown
+      canTeach?: unknown
+      wantsToLearn?: unknown
+      category?: unknown
+      description?: unknown
+      location?: unknown
+      gender?: unknown
+      phone?: unknown
+      telegram?: unknown
+      whatsapp?: unknown
+      language?: unknown
+      paused?: unknown
+    }>(request)
+    if (parsed.error) return parsed.error
+
+    const { id, canTeach, wantsToLearn, category, description, location, gender, phone, telegram, whatsapp, language, paused } = parsed.data
+    if (typeof id !== 'string' || !id.trim()) {
+      return NextResponse.json({ error: 'Taklif ID si kerak' }, { status: 400 })
+    }
+
+    const updates: Parameters<typeof updateOffer>[2] = {}
+    if (typeof canTeach === 'string') {
+      if (!canTeach.trim() || canTeach.trim().length > 100) {
+        return NextResponse.json({ error: 'O‘rgatadigan ko‘nikma 1-100 belgi bo‘lishi kerak' }, { status: 400 })
+      }
+      updates.canTeach = canTeach
+    }
+    if (typeof wantsToLearn === 'string') {
+      if (!wantsToLearn.trim() || wantsToLearn.trim().length > 100) {
+        return NextResponse.json({ error: 'O‘rganmoqchi bo‘lgan ko‘nikma 1-100 belgi bo‘lishi kerak' }, { status: 400 })
+      }
+      updates.wantsToLearn = wantsToLearn
+    }
+    if (typeof category === 'string' && category.trim()) updates.category = category.slice(0, 60)
+    if (typeof description === 'string') {
+      if (!description.trim() || description.trim().length > 1000) {
+        return NextResponse.json({ error: 'Tavsif 1-1000 belgi bo‘lishi kerak' }, { status: 400 })
+      }
+      updates.description = description
+    }
+    if (typeof location === 'string') updates.location = location.slice(0, 80)
+    if (typeof gender === 'string' && VALID_GENDERS.has(gender)) {
+      updates.gender = gender as 'male' | 'female' | 'other'
+    }
+    if (typeof language === 'string' && VALID_LANGUAGES.has(language)) {
+      updates.language = language as 'UZ' | 'RU' | 'EN'
+    }
+    if (typeof phone === 'string') updates.phone = phone.trim().slice(0, 40)
+    if (typeof telegram === 'string') updates.telegram = telegram.trim().slice(0, 60)
+    if (typeof whatsapp === 'string') updates.whatsapp = whatsapp.trim().slice(0, 40)
+    if (typeof paused === 'boolean') updates.paused = paused
+
+    if (updates.telegram !== undefined || updates.phone !== undefined || updates.whatsapp !== undefined) {
+      const tg = updates.telegram || ''
+      const ph = updates.phone || ''
+      const wa = updates.whatsapp || ''
+      const primary = tg || ph || wa
+      if (primary) {
+        updates.contact = tg && !tg.startsWith('@') && !tg.startsWith('http') ? `@${tg}` : primary
+      }
+    }
+
+    const result = updateOffer(id.trim(), auth.user.id, updates, isStaffUser(auth.user))
+    if (!result.success || !result.offer) {
+      return NextResponse.json({ error: result.error || 'Yangilab bo‘lmadi' }, { status: 403 })
+    }
+
+    return NextResponse.json({ success: true, offer: result.offer })
+  } catch (error) {
+    console.error('Offers PATCH error:', error)
+    return NextResponse.json({ error: 'Serverda xatolik yuz berdi' }, { status: 500 })
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'offers:delete', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(
       request,
       'Taklifni o‘chirish uchun tizimga kirishingiz kerak'

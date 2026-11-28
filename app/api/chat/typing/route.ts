@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { canUserAccessConversation } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 import { broadcastToConversation } from '@/lib/chat-bus'
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'chat:typing', maxNormal: 120, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request)
     if (auth.error) return auth.error
 

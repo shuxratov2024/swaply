@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authenticateRequest, sanitizeUser } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, sanitizeUser } from '@/lib/api-helpers'
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'auth:me', maxNormal: 90, maxBot: 15, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Token topilmadi')
     if (auth.error) return auth.error
 

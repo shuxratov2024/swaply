@@ -1,9 +1,10 @@
-import type { ChatMessageItem } from '@/components/swaply/types'
+import type { AppNotification, ChatMessageItem } from '@/components/swaply/types'
 
 export type ChatBusEvent =
   | { type: 'connected'; userId: number; onlineCount: number; onlineUserIds: number[] }
   | { type: 'online_count'; onlineCount: number; onlineUserIds: number[] }
   | { type: 'new_message'; conversationId: string; message: ChatMessageItem }
+  | { type: 'message_deleted'; conversationId: string; messageId: string }
   | {
       type: 'typing'
       conversationId: string
@@ -13,6 +14,7 @@ export type ChatBusEvent =
       isTyping: boolean
     }
   | { type: 'read_receipt'; conversationId: string; userId: number }
+  | { type: 'notification'; notification: AppNotification }
 
 type ClientEntry = {
   id: string
@@ -63,7 +65,6 @@ export function registerChatClient(
   }
   conns.add(connId)
 
-  // Send initial connected state
   send({
     type: 'connected',
     userId,
@@ -103,6 +104,17 @@ export function broadcastAll(event: ChatBusEvent) {
     try {
       client.send(event)
     } catch {}
+  }
+}
+
+export function sendToUser(userId: number, event: ChatBusEvent) {
+  const bus = getBus()
+  for (const client of bus.clients.values()) {
+    if (client.userId === userId) {
+      try {
+        client.send(event)
+      } catch {}
+    }
   }
 }
 

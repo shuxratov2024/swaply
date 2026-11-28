@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createReport, getAllReports, updateReportStatus, findUserById } from '@/lib/db'
 import { verifyToken } from '@/lib/auth'
-import { parseJsonBody, requireStaff } from '@/lib/api-helpers'
+import { applyRateLimit, extractRequestToken, parseJsonBody, requireStaff } from '@/lib/api-helpers'
 
 const VALID_REASONS = new Set(['spam', 'scam', 'offensive', 'fake', 'other'])
 const VALID_TARGET_TYPES = new Set(['offer', 'user', 'platform'])
@@ -9,6 +9,9 @@ const VALID_STATUSES = new Set(['pending', 'reviewed', 'resolved'])
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'reports:get', maxNormal: 60, maxBot: 5, windowMs: 60_000 })
+    if (rl) return rl
+
     const staffAuth = requireStaff(request)
     if (staffAuth.error) return staffAuth.error
 
@@ -22,6 +25,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'reports:post', maxNormal: 8, maxBot: 2, windowMs: 60_000 })
+    if (rl) return rl
+
     const parsed = await parseJsonBody<{
       targetType?: unknown
       targetId?: unknown
@@ -55,9 +61,9 @@ export async function POST(request: NextRequest) {
     let reporterName: string | undefined
     let reporterUsername: string | undefined
 
-    const authHeader = request.headers.get('authorization')
-    if (authHeader?.startsWith('Bearer ')) {
-      const payload = verifyToken(authHeader.slice(7).trim())
+    const token = extractRequestToken(request)
+    if (token) {
+      const payload = verifyToken(token)
       if (payload) {
         const user = findUserById(payload.userId)
         if (user) {

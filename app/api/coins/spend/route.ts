@@ -1,18 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { spendUserCoin, unlockOfferContact } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const rl = checkRateLimit(`spend:${ip}`, 30, 60_000)
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p so‘rov yuborildi. ${rl.retryAfterSec} soniyadan keyin urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, { key: 'coins:spend', maxNormal: 30, maxBot: 4, windowMs: 60_000 })
+    if (rl) return rl
 
     const auth = authenticateRequest(request, 'Kontaktni ochish uchun profilingizga kiring')
     if (auth.error) return auth.error

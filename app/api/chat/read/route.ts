@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { canUserAccessConversation, markConversationRead } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 import { broadcastToConversation } from '@/lib/chat-bus'
 
 export async function PATCH(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'chat:read', maxNormal: 90, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request)
     if (auth.error) return auth.error
 

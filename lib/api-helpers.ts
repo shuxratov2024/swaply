@@ -1,6 +1,112 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyToken } from '@/lib/auth'
+import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_SEC, verifyToken } from '@/lib/auth'
 import { findUserById, type User } from '@/lib/db'
+import {
+  assessBotRisk,
+  checkRateLimitWithBotProtection,
+  getClientIp,
+} from '@/lib/rate-limit'
+
+/**
+ * Apply sliding-window rate limiting + multi-signal bot protection to any API route.
+ * Returns a 403/429 NextResponse when blocked, or null when allowed.
+ */
+export function applyRateLimit(
+  request: NextRequest,
+  options?: {
+    key?: string
+    maxNormal?: number
+    maxBot?: number
+    windowMs?: number
+    blockBots?: boolean
+    suffix?: string
+  }
+): NextResponse | null {
+  const {
+    key = 'default',
+    maxNormal = 60,
+    maxBot = 8,
+    windowMs = 60 * 1000,
+    blockBots = false,
+    suffix,
+  } = options || {}
+
+  const clientIp = getClientIp(request)
+  const assessment = assessBotRisk(request)
+  const rateKey = suffix ? `${key}:${clientIp}:${suffix}` : `${key}:${clientIp}`
+
+  if (blockBots && assessment.isBot) {
+    return NextResponse.json(
+      {
+        error: 'Avtomatlashtirilgan so‘rov bloklandi. Iltimos, rasmiy brauzerdan foydalaning.',
+      },
+      { status: 403 }
+    )
+  }
+
+  const result = checkRateLimitWithBotProtection(
+    rateKey,
+    maxNormal,
+    maxBot,
+    windowMs,
+    request.headers.get('user-agent'),
+    assessment
+  )
+
+  if (!result.allowed) {
+    return NextResponse.json(
+      {
+        error: result.isMaliciousScanner
+          ? 'Xavfsizlik tekshiruvi: so‘rov rad etildi'
+          : `Juda ko‘p so‘rov yuborildi. ${result.retryAfterSec} soniyadan keyin qayta urinib ko‘ring`,
+        retryAfter: result.retryAfterSec,
+      },
+      {
+        status: result.isMaliciousScanner ? 403 : 429,
+        headers: {
+          'Retry-After': String(result.retryAfterSec),
+          'X-RateLimit-Limit': String(result.limit),
+          'X-RateLimit-Remaining': String(result.remaining),
+          'X-RateLimit-Reset': String(Math.ceil(result.resetAt / 1000)),
+        },
+      }
+    )
+  }
+
+  return null
+}
+
+export function setSessionCookie(response: NextResponse, token: string): NextResponse {
+  response.cookies.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: SESSION_MAX_AGE_SEC,
+  })
+  return response
+}
+
+export function clearSessionCookie(response: NextResponse): NextResponse {
+  response.cookies.set(SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  })
+  return response
+}
+
+export function extractRequestToken(request: NextRequest): string | null {
+  const authHeader = request.headers.get('authorization')
+  if (authHeader?.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim()
+    if (bearer) return bearer
+  }
+  const cookieToken = request.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
+  return cookieToken || null
+}
 
 export function sanitizeUser(user: User) {
   return {
@@ -19,6 +125,7 @@ export function sanitizeUser(user: User) {
     telegram: user.telegram,
     whatsapp: user.whatsapp,
     unlockedOfferIds: user.unlockedOfferIds || [],
+    favoriteOfferIds: user.favoriteOfferIds || [],
     lastClaimDate: user.lastClaimDate,
     createdAt: user.createdAt,
   }
@@ -46,14 +153,7 @@ export function authenticateRequest(
   request: NextRequest,
   unauthorizedMessage = 'Sessiya muddati tugagan yoki tizimga kirmagansiz'
 ): { user: User; error?: never } | { user?: never; error: NextResponse } {
-  const authHeader = request.headers.get('authorization')
-  if (!authHeader?.startsWith('Bearer ')) {
-    return {
-      error: NextResponse.json({ error: unauthorizedMessage }, { status: 401 }),
-    }
-  }
-
-  const token = authHeader.slice(7).trim()
+  const token = extractRequestToken(request)
   if (!token) {
     return {
       error: NextResponse.json({ error: unauthorizedMessage }, { status: 401 }),
@@ -90,7 +190,7 @@ export function authenticateRequest(
 }
 
 export function isAdminUser(user: User): boolean {
-  return user.role === 'admin' || user.username === 'amir'
+  return user.role === 'admin'
 }
 
 export function isStaffUser(user: User): boolean {

@@ -7,22 +7,21 @@ import {
   verifyOtpChallenge,
 } from '@/lib/db'
 import { signToken } from '@/lib/auth'
-import { parseJsonBody, sanitizeUser } from '@/lib/api-helpers'
+import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
 import { sendOtpEmail } from '@/lib/mailer'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { checkRateLimit } from '@/lib/rate-limit'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const ipLimit = checkRateLimit(`otp:${ip}`, 15, 60_000)
-    if (!ipLimit.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p so‘rov. ${ipLimit.retryAfterSec} soniyadan keyin urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, {
+      key: 'auth:otp',
+      maxNormal: 15,
+      maxBot: 3,
+      windowMs: 60_000,
+    })
+    if (rl) return rl
 
     const parsed = await parseJsonBody<{
       action?: unknown
@@ -49,7 +48,7 @@ export async function POST(request: NextRequest) {
       if (!emailLimit.allowed) {
         return NextResponse.json(
           { error: `Kod qayta yuborish uchun ${emailLimit.retryAfterSec} soniya kuting` },
-          { status: 429 }
+          { status: 429, headers: { 'Retry-After': String(emailLimit.retryAfterSec) } }
         )
       }
 
@@ -139,11 +138,12 @@ export async function POST(request: NextRequest) {
         name: user.name,
       })
 
-      return NextResponse.json({
+      const res = NextResponse.json({
         message: 'Muvaffaqiyatli kirdingiz!',
         token,
         user: sanitizeUser(user),
       })
+      return setSessionCookie(res, token)
     }
 
     return NextResponse.json({ error: 'Noma’lum OTP amali' }, { status: 400 })

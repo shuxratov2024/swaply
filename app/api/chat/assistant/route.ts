@@ -4,7 +4,7 @@ import {
   clearAssistantHistory,
   getAssistantHistory,
 } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 type Locale = 'UZ' | 'RU' | 'EN'
@@ -149,6 +149,9 @@ async function askGemini(question: string, locale: Locale): Promise<string | nul
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'chat:assistant:get', maxNormal: 60, maxBot: 8, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Yordamchini ochish uchun tizimga kiring')
     if (auth.error) return auth.error
 
@@ -170,6 +173,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const ipRl = applyRateLimit(request, { key: 'chat:assistant:ip', maxNormal: 30, maxBot: 3, windowMs: 60_000 })
+    if (ipRl) return ipRl
+
     const auth = authenticateRequest(request, 'Yordamchiga yozish uchun tizimga kiring')
     if (auth.error) return auth.error
 

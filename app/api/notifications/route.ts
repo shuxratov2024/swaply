@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUserNotifications, markNotificationsRead } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'notifications:get', maxNormal: 80, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Bildirishnomalarni ko‘rish uchun tizimga kiring')
     if (auth.error) return auth.error
 
@@ -17,6 +20,9 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'notifications:patch', maxNormal: 40, maxBot: 5, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Tizimga kiring')
     if (auth.error) return auth.error
 

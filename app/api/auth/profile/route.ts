@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { updateUser, isUsernameAvailable } from '@/lib/db'
-import { authenticateRequest, parseJsonBody, sanitizeUser } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, parseJsonBody, sanitizeUser } from '@/lib/api-helpers'
 
 const MAX_AVATAR_LENGTH = 700_000 // ~500KB base64 limit
 
 export async function PUT(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'auth:profile', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Token topilmadi')
     if (auth.error) return auth.error
 

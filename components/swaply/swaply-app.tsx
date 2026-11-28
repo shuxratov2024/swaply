@@ -3,9 +3,9 @@
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle,
+  ArrowDownLeft,
   ArrowUp,
   ArrowUpRight,
   BadgeCheck,
@@ -19,17 +19,12 @@ import {
   MessageSquare,
   RefreshCw,
   Search,
-  Shield,
-  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   Star,
   Tag,
-  UnlockKeyhole,
-  User,
   UserPlus,
   Users,
-  Zap,
 } from 'lucide-react'
 import { Hero } from './hero'
 import { SkillCard } from './skill-card'
@@ -43,7 +38,7 @@ import {
   type MemberUser,
   type Gender,
   type AppNotification,
-  avatarOptions,
+  type PlatformStats,
 } from './types'
 import { CATEGORIES as CATEGORIES_LIB } from '@/lib/categories'
 
@@ -172,15 +167,24 @@ const initialOffers: Offer[] = [
 export function SwaplyApp({
   initialOffers: ssrOffers,
   initialMembers: ssrMembers,
+  initialStats: ssrStats,
 }: {
   initialOffers?: Offer[]
   initialMembers?: MemberUser[]
+  initialStats?: PlatformStats
 } = {}) {
   const router = useRouter()
-  const { totalUnread } = useSocket()
+  const { totalUnread, onlineCount, subscribeNotifications } = useSocket()
   const [locale, setLocale] = useState<Locale>('UZ')
   const [offers, setOffers] = useState<Offer[]>(ssrOffers && ssrOffers.length > 0 ? ssrOffers : initialOffers)
   const [members, setMembers] = useState<MemberUser[]>(ssrMembers || [])
+  const [platformStats, setPlatformStats] = useState<PlatformStats>(
+    ssrStats || {
+      totalMembers: ssrMembers?.length || 0,
+      activeOffers: ssrOffers?.length || initialOffers.length,
+      completedSwaps: 0,
+    }
+  )
   const [coins, setCoins] = useState(0)
   const [claimed, setClaimed] = useState(false)
   const [revealedContacts, setRevealedContacts] = useState<string[]>([])
@@ -210,6 +214,7 @@ export function SwaplyApp({
     | null
   >(null)
 
+  const [editingOffer, setEditingOffer] = useState<Offer | null>(null)
   const [pendingDeleteOfferId, setPendingDeleteOfferId] = useState<string | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [selectedOfferForSwap, setSelectedOfferForSwap] = useState<Offer | null>(null)
@@ -225,6 +230,7 @@ export function SwaplyApp({
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [authReason, setAuthReason] = useState<string>('')
   const [toastMessage, setToastMessage] = useState('')
+  const toastTimerRef = useRef<number | null>(null)
 
   const [profile, setProfile] = useState<{
     name: string
@@ -272,6 +278,9 @@ export function SwaplyApp({
         if (Array.isArray(offersData.offers) && offersData.offers.length > 0) {
           setOffers(offersData.offers)
         }
+        if (offersData.stats) {
+          setPlatformStats(offersData.stats)
+        }
       }
 
       if (usersRes.ok) {
@@ -280,7 +289,7 @@ export function SwaplyApp({
           setMembers(usersData.users)
         }
       }
-      if (showFeedback) showToast('Ma’lumotlar yangilandi!')
+      if (showFeedback) showToast('Ma’lumotlar yangilandi')
     } catch (err) {
       console.warn('Data fetch error, using local fallback:', err)
     } finally {
@@ -309,6 +318,18 @@ export function SwaplyApp({
       }
     } catch {}
   }
+
+  useEffect(() => {
+    const unsubscribe = subscribeNotifications((notif) => {
+      setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)].slice(0, 30))
+      setUnreadNotificationsCount((c) => c + 1)
+      showToast(notif.title)
+      if (notif.type === 'swap_request' || notif.type === 'swap_update') {
+        fetchNotificationsAndSwaps()
+      }
+    })
+    return unsubscribe
+  }, [subscribeNotifications])
 
   async function handleMarkNotificationsRead() {
     const token = localStorage.getItem('swaply_token')
@@ -407,6 +428,35 @@ export function SwaplyApp({
               if (Array.isArray(data.user.unlockedOfferIds)) {
                 setRevealedContacts(data.user.unlockedOfferIds)
               }
+              if (Array.isArray(data.user.favoriteOfferIds)) {
+                const localFavs: string[] = (() => {
+                  try {
+                    return JSON.parse(localStorage.getItem('swaply_favorites') || '[]')
+                  } catch {
+                    return []
+                  }
+                })()
+                if (localFavs.length > 0) {
+                  fetch('/api/favorites', {
+                    method: 'PUT',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${savedToken}`,
+                    },
+                    body: JSON.stringify({ offerIds: localFavs }),
+                  })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((syncData) => {
+                      if (Array.isArray(syncData?.favorites)) {
+                        setFavorites(syncData.favorites)
+                        localStorage.setItem('swaply_favorites', JSON.stringify(syncData.favorites))
+                      }
+                    })
+                    .catch(() => {})
+                } else {
+                  setFavorites(data.user.favoriteOfferIds)
+                }
+              }
               if (data.user.lastClaimDate === today) {
                 setClaimed(true)
               }
@@ -436,6 +486,7 @@ export function SwaplyApp({
   }, [])
 
   function handleLogoutCleanup() {
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
     localStorage.removeItem('swaply_token')
     localStorage.removeItem('swaply_user')
     setAuthUser(null)
@@ -468,7 +519,7 @@ export function SwaplyApp({
     return offers.filter((o) => o.userId === authUser.id).length
   }, [offers, authUser])
 
-  function toggleBookmark(offerId: string) {
+  async function toggleBookmark(offerId: string) {
     if (!isLoggedIn) {
       setAuthMode('login')
       setAuthReason('Takliflarni sevimlilarga saqlash uchun profilingizga kiring!')
@@ -477,16 +528,34 @@ export function SwaplyApp({
       return
     }
 
+    const willAdd = !favorites.includes(offerId)
     setFavorites((prev) => {
       const next = prev.includes(offerId) ? prev.filter((id) => id !== offerId) : [...prev, offerId]
       localStorage.setItem('swaply_favorites', JSON.stringify(next))
-      if (prev.includes(offerId)) {
-        showToast('Taklif sevimlilardan o‘chirildi')
-      } else {
-        showToast('Taklif sevimlilarga saqlandi ❤️')
-      }
       return next
     })
+    showToast(willAdd ? 'Taklif sevimlilarga saqlandi' : 'Taklif sevimlilardan o‘chirildi')
+
+    const token = localStorage.getItem('swaply_token')
+    if (token) {
+      try {
+        const res = await fetch('/api/favorites', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ offerId }),
+        })
+        if (res.ok) {
+          const data = await res.json()
+          if (Array.isArray(data.favorites)) {
+            setFavorites(data.favorites)
+            localStorage.setItem('swaply_favorites', JSON.stringify(data.favorites))
+          }
+        }
+      } catch {}
+    }
   }
 
   const availableLocations = useMemo(() => {
@@ -577,8 +646,11 @@ export function SwaplyApp({
   }, [members, search, genderFilter])
 
   function showToast(message: string) {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current)
+    }
     setToastMessage(message)
-    window.setTimeout(() => setToastMessage(''), 3500)
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(''), 3500)
   }
 
   function handleAddOfferClick() {
@@ -589,7 +661,37 @@ export function SwaplyApp({
       showToast('Taklif qo‘shish uchun avval tizimga kiring')
       return
     }
+    setEditingOffer(null)
     setModal('offer')
+  }
+
+  function handleEditOfferClick(offer: Offer) {
+    setEditingOffer(offer)
+    setModal('offer')
+  }
+
+  async function handleTogglePauseOffer(offer: Offer) {
+    const token = localStorage.getItem('swaply_token')
+    if (!token) return
+    try {
+      const res = await fetch('/api/offers', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: offer.id, paused: !offer.paused }),
+      })
+      const data = await res.json()
+      if (res.ok && data.offer) {
+        setOffers((prev) => prev.map((o) => (o.id === offer.id ? data.offer : o)))
+        showToast(data.offer.paused ? 'Taklif vaqtincha to‘xtatildi' : 'Taklif qayta faollashtirildi')
+      } else {
+        showToast(data.error || 'Holatni o‘zgartirib bo‘lmadi')
+      }
+    } catch {
+      showToast('Serverga ulanishda xatolik')
+    }
   }
 
   async function handleClaimDailyCoin() {
@@ -840,7 +942,8 @@ export function SwaplyApp({
     setModal('report')
   }
 
-  async function createOffer(offerData: {
+  async function saveOffer(offerData: {
+    id?: string
     canTeach: string
     wantsToLearn: string
     category: string
@@ -859,9 +962,11 @@ export function SwaplyApp({
       return
     }
 
+    const isEdit = Boolean(offerData.id)
+
     try {
       const res = await fetch('/api/offers', {
-        method: 'POST',
+        method: isEdit ? 'PATCH' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -872,12 +977,18 @@ export function SwaplyApp({
       const data = await res.json()
 
       if (res.ok && data.offer) {
-        setOffers((current) => [data.offer, ...current])
+        if (isEdit) {
+          setOffers((current) => current.map((o) => (o.id === data.offer.id ? data.offer : o)))
+          showToast('Taklif muvaffaqiyatli yangilandi')
+        } else {
+          setOffers((current) => [data.offer, ...current])
+          showToast('Yangi taklifingiz muvaffaqiyatli e‘lon qilindi!')
+        }
+        setEditingOffer(null)
         setModal(null)
-        showToast('Yangi taklifingiz muvaffaqiyatli e‘lon qilindi!')
         fetchData()
       } else {
-        showToast(data.error || 'Taklif qo‘shishda xatolik yuz berdi')
+        showToast(data.error || 'Taklifni saqlashda xatolik yuz berdi')
       }
     } catch {
       showToast('Serverga ulanishda xatolik yuz berdi')
@@ -1049,6 +1160,7 @@ export function SwaplyApp({
           onSignIn={openSignInModal}
           onWalletClick={handleWalletClick}
           pendingSwapsCount={pendingSwapsCount}
+          role={authUser?.role}
           unreadNotificationsCount={unreadNotificationsCount}
           username={profile.username}
         />
@@ -1061,6 +1173,7 @@ export function SwaplyApp({
           onCategoryChange={setActiveCategory}
           onClaim={handleClaimDailyCoin}
           onSearchChange={setSearch}
+          platformStats={platformStats}
           search={search}
         />
 
@@ -1089,7 +1202,6 @@ export function SwaplyApp({
           </section>
         )}
 
-        {/* Asosiy navigatsiya rejimi: Takliflar vs A'zolar qidiruvi vs Sevimlilar */}
         <section aria-labelledby="main-view-heading" className="offers-section" id="offers">
           <div className="platform-nav-tabs">
             <button
@@ -1118,14 +1230,13 @@ export function SwaplyApp({
               onClick={() => setViewMode('favorites')}
               type="button"
             >
-              <Heart fill={favorites.length > 0 ? '#ef4444' : 'none'} size={14} />
+              <Heart fill={favorites.length > 0 ? 'currentColor' : 'none'} size={14} />
               <span>Sevimlilar ({favorites.length})</span>
             </button>
           </div>
 
-          {/* Jins, joylashuv va saralash bo'yicha tezkor filtr */}
           <div className="gender-filter-bar">
-            <span className="gender-filter-label">Jins bo‘yicha filtr:</span>
+            <span className="gender-filter-label">Filtr:</span>
             <div className="gender-filter-pills">
               <button
                 className={`gender-pill ${genderFilter === 'all' ? 'active' : ''}`}
@@ -1139,14 +1250,14 @@ export function SwaplyApp({
                 onClick={() => setGenderFilter('male')}
                 type="button"
               >
-                👨 Erkak
+                Erkaklar
               </button>
               <button
                 className={`gender-pill ${genderFilter === 'female' ? 'active' : ''}`}
                 onClick={() => setGenderFilter('female')}
                 type="button"
               >
-                👩 Ayol
+                Ayollar
               </button>
             </div>
 
@@ -1158,7 +1269,7 @@ export function SwaplyApp({
                   onChange={(e) => setLocationFilter(e.target.value)}
                   value={locationFilter}
                 >
-                  <option value="all">📍 Barcha hududlar</option>
+                  <option value="all">Barcha hududlar</option>
                   {availableLocations.map((loc) => (
                     <option key={loc} value={loc}>
                       {loc}
@@ -1172,9 +1283,9 @@ export function SwaplyApp({
                   onChange={(e) => setSortBy(e.target.value as 'newest' | 'rating' | 'verified')}
                   value={sortBy}
                 >
-                  <option value="newest">🕒 Eng yangilar</option>
-                  <option value="rating">⭐ Top reyting</option>
-                  <option value="verified">✅ Tasdiqlanganlar</option>
+                  <option value="newest">Eng yangilar</option>
+                  <option value="rating">Top reyting</option>
+                  <option value="verified">Tasdiqlanganlar</option>
                 </select>
               </div>
             )}
@@ -1196,7 +1307,7 @@ export function SwaplyApp({
                   : viewMode === 'favorites'
                   ? 'Saqlangan takliflaringiz'
                   : text.listings}
-                <span className="offer-count">
+                <span className="offer-count tabular-nums">
                   {String(viewMode === 'members' ? visibleMembers.length : visibleOffers.length).padStart(2, '0')}
                 </span>
               </h2>
@@ -1211,7 +1322,7 @@ export function SwaplyApp({
                 >
                   <Tag size={13} />
                   <span>Mening takliflarim</span>
-                  <span className="my-offers-badge">{myOffersCount}</span>
+                  <span className="my-offers-badge tabular-nums">{myOffersCount}</span>
                 </button>
               )}
               <button
@@ -1224,8 +1335,8 @@ export function SwaplyApp({
               >
                 <RefreshCw className={isRefreshing ? 'spin-icon' : ''} size={14} />
               </button>
-              <span className="online-count">
-                <span className="live-dot" /> 24 online
+              <span className="online-count tabular-nums">
+                <span className="live-dot" /> {onlineCount > 0 ? `${onlineCount} online` : 'Jonli'}
               </span>
               <button
                 aria-label="Qidirish"
@@ -1238,7 +1349,6 @@ export function SwaplyApp({
             </div>
           </div>
 
-          {/* Foydalanuvchilar qidiruv bo'limi (Members Grid) */}
           {viewMode === 'members' ? (
             <>
               <div className="members-grid">
@@ -1257,11 +1367,6 @@ export function SwaplyApp({
                         <div className="member-name-row">
                           <h4>{member.name}</h4>
                           {member.verified && <BadgeCheck className="verified-icon" size={14} />}
-                          {member.gender && (
-                            <span className="mini-gender-icon" title={member.gender === 'male' ? 'Erkak' : 'Ayol'}>
-                              {member.gender === 'male' ? '👨' : '👩'}
-                            </span>
-                          )}
                         </div>
                         <div className="member-username-row">@{member.username}</div>
                         <div className="member-loc-row">
@@ -1277,7 +1382,7 @@ export function SwaplyApp({
                         >
                           <Flag size={12} />
                         </button>
-                        <span className="rating">
+                        <span className="rating tabular-nums">
                           <Star fill="currentColor" size={11} /> {member.rating || '5.0'}
                           {typeof member.reviewsCount === 'number' && member.reviewsCount > 0 && (
                             <small style={{ opacity: 0.7 }}>({member.reviewsCount})</small>
@@ -1293,13 +1398,17 @@ export function SwaplyApp({
                     <div className="member-skills-section">
                       {member.skillsTeach && member.skillsTeach.length > 0 && (
                         <div className="member-skill-row">
-                          <span className="member-skill-label teach">↗ O‘rgatadi:</span>
+                          <span className="member-skill-label teach">
+                            <ArrowUpRight size={11} /> O‘rgatadi:
+                          </span>
                           <span className="member-skill-text">{member.skillsTeach[0]}</span>
                         </div>
                       )}
                       {member.skillsLearn && member.skillsLearn.length > 0 && (
                         <div className="member-skill-row">
-                          <span className="member-skill-label learn">↘ O‘rganadi:</span>
+                          <span className="member-skill-label learn">
+                            <ArrowDownLeft size={11} /> O‘rganadi:
+                          </span>
                           <span className="member-skill-text">{member.skillsLearn[0]}</span>
                         </div>
                       )}
@@ -1332,7 +1441,6 @@ export function SwaplyApp({
               )}
             </>
           ) : (
-            /* Takliflar (Offers) bo'limi */
             <>
               <div className="offers-grid">
                 {displayedOffers.map((offer) => (
@@ -1343,11 +1451,13 @@ export function SwaplyApp({
                     locale={locale}
                     offer={offer}
                     onDelete={handleDeleteOffer}
+                    onEdit={handleEditOfferClick}
                     onProposeSwap={handleOpenSwapProposal}
                     onReport={(o) => handleOpenReport(o, undefined)}
                     onShare={handleShareOffer}
                     onStartChat={(o) => handleStartChat(o.userId, o.username)}
                     onToggleBookmark={toggleBookmark}
+                    onTogglePause={handleTogglePauseOffer}
                     onUnlock={handleUnlockContactClick}
                     onViewAuthorProfile={openPublicProfile}
                     revealed={revealedContacts.includes(offer.id)}
@@ -1373,7 +1483,7 @@ export function SwaplyApp({
                   <Search aria-hidden="true" size={22} />
                   <p>
                     {viewMode === 'favorites'
-                      ? 'Sizda hali saqlangan sevimli takliflar yo‘q. E‘lonlardagi ❤️ tugmasini bosib saqlang.'
+                      ? 'Sizda hali saqlangan sevimli takliflar yo‘q. E‘lonlardagi saqlash tugmasini bosing.'
                       : filterOnlyMine
                       ? 'Siz hali taklif qo‘shmagansiz.'
                       : text.noResults}
@@ -1432,7 +1542,8 @@ export function SwaplyApp({
           </div>
 
           <span className="footer-right">
-            &copy; 2026 Swaply <span /> <a href="#how-it-works">Hamjamiyat qoidalari</a>
+            &copy; 2026 Swaply <span /> <Link href="/terms">Shartlar</Link> <span />{' '}
+            <Link href="/privacy">Maxfiylik</Link>
           </span>
         </footer>
       </div>
@@ -1452,8 +1563,12 @@ export function SwaplyApp({
 
       {modal === 'offer' && (
         <OfferModal
-          onClose={() => setModal(null)}
-          onSave={createOffer}
+          initialOffer={editingOffer}
+          onClose={() => {
+            setModal(null)
+            setEditingOffer(null)
+          }}
+          onSave={saveOffer}
           userAvatar={profile.avatar}
           userGender={profile.gender}
           userName={profile.name}

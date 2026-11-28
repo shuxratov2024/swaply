@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isUsernameAvailable } from '@/lib/db'
 import { verifyToken } from '@/lib/auth'
+import { applyRateLimit, extractRequestToken } from '@/lib/api-helpers'
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'users:check-username', maxNormal: 35, maxBot: 5, windowMs: 60_000 })
+    if (rl) return rl
+
     const { searchParams } = new URL(request.url)
     const username = searchParams.get('username')
 
@@ -12,9 +16,9 @@ export async function GET(request: NextRequest) {
     }
 
     let excludeUserId: number | undefined
-    const authHeader = request.headers.get('authorization')
-    if (authHeader?.startsWith('Bearer ')) {
-      const payload = verifyToken(authHeader.slice(7))
+    const token = extractRequestToken(request)
+    if (token) {
+      const payload = verifyToken(token)
       if (payload) {
         excludeUserId = payload.userId
       }

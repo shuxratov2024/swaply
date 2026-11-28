@@ -5,7 +5,6 @@ import Link from 'next/link'
 import {
   ArrowLeftRight,
   ArrowUpRight,
-  BadgeCheck,
   Bell,
   Check,
   ChevronDown,
@@ -16,13 +15,13 @@ import {
   MessageSquare,
   Plus,
   Search,
-  Star,
+  Shield,
   User,
   UserPlus,
-  Users,
+  Wallet,
   X,
 } from 'lucide-react'
-import type { AppNotification, Locale, MemberUser } from './types'
+import type { AppNotification, Locale, MemberUser, UserRole } from './types'
 import { copy } from './translations'
 import { useSocket } from './socket-context'
 
@@ -32,6 +31,7 @@ export function Topbar({
   name,
   username,
   avatar,
+  role,
   locale,
   isLoggedIn,
   pendingSwapsCount = 0,
@@ -54,6 +54,7 @@ export function Topbar({
   name: string
   username?: string
   avatar: string
+  role?: UserRole
   locale: Locale
   isLoggedIn: boolean
   pendingSwapsCount?: number
@@ -77,11 +78,14 @@ export function Topbar({
   const [searchResults, setSearchResults] = useState<MemberUser[]>([])
   const [showDropdown, setShowDropdown] = useState(false)
   const [showNotifs, setShowNotifs] = useState(false)
+  const [showAccountMenu, setShowAccountMenu] = useState(false)
   const [searching, setSearching] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
+  const accountRef = useRef<HTMLDivElement>(null)
 
-  // Headerda foydalanuvchilarni Ism, Familiya va @username orqali qidirish (AbortController bilan)
+  const isStaff = role === 'admin' || role === 'supporter'
+
   useEffect(() => {
     const clean = headerSearch.trim()
     if (!clean || clean.length < 2) {
@@ -121,7 +125,6 @@ export function Topbar({
     }
   }, [headerSearch])
 
-  // Tashqariga bosganda yoki Escape bosilganda dropdownni yopish
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
@@ -130,11 +133,15 @@ export function Topbar({
       if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
         setShowNotifs(false)
       }
+      if (accountRef.current && !accountRef.current.contains(event.target as Node)) {
+        setShowAccountMenu(false)
+      }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setShowDropdown(false)
         setShowNotifs(false)
+        setShowAccountMenu(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -158,7 +165,6 @@ export function Topbar({
           <span className="brand-tag">{text.skillBarter}</span>
         </a>
 
-        {/* Header Smart User Search (Name, Last Name, @username) */}
         <div className="header-user-search-wrap" ref={dropdownRef}>
           <div className="header-search-input-box">
             <Search className="header-search-icon" size={14} />
@@ -168,12 +174,13 @@ export function Topbar({
               onFocus={() => {
                 if (searchResults.length > 0) setShowDropdown(true)
               }}
-              placeholder="Foydalanuvchi qidirish (@username, Ism)..."
+              placeholder="A’zo qidirish (@username, Ism)..."
               type="text"
               value={headerSearch}
             />
             {headerSearch && (
               <button
+                aria-label="Qidiruvni tozalash"
                 className="header-clear-search"
                 onClick={() => {
                   setHeaderSearch('')
@@ -186,11 +193,10 @@ export function Topbar({
             )}
           </div>
 
-          {/* Quick Profile Dropdown */}
           {showDropdown && (
             <div className="header-search-dropdown surface-card">
               <div className="dropdown-heading">
-                <span>Topilgan foydalanuvchilar ({searchResults.length})</span>
+                <span>Topilgan a’zolar ({searchResults.length})</span>
               </div>
 
               {searchResults.length === 0 ? (
@@ -200,13 +206,14 @@ export function Topbar({
               ) : (
                 <div className="dropdown-list">
                   {searchResults.slice(0, 6).map((user) => (
-                    <div
-                      className="dropdown-user-item"
+                    <button
+                      className="dropdown-user-item dropdown-user-btn"
                       key={user.id}
                       onClick={() => {
                         onSelectUser?.(user)
                         setShowDropdown(false)
                       }}
+                      type="button"
                     >
                       <img
                         alt={user.name}
@@ -219,17 +226,15 @@ export function Topbar({
                       <div className="dropdown-user-meta">
                         <div className="dropdown-user-name">
                           <strong>{user.name}</strong>
-                          {user.gender === 'male' && <span className="mini-gender">👨</span>}
-                          {user.gender === 'female' && <span className="mini-gender">👩</span>}
                         </div>
                         <span className="dropdown-user-username">@{user.username}</span>
                       </div>
                       <div className="dropdown-user-skills">
                         {user.skillsTeach && user.skillsTeach.length > 0 && (
-                          <span className="dropdown-teach-badge">↗ {user.skillsTeach[0]}</span>
+                          <span className="dropdown-teach-badge">{user.skillsTeach[0]}</span>
                         )}
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -243,30 +248,14 @@ export function Topbar({
               aria-label="Swaply Chat"
               className="topbar-icon-pill"
               href="/chat"
-              title="Swaply 3-in-1 Chat (Yordamchi, Community, Shaxsiy)"
+              title="Swaply Chat"
             >
               <MessageSquare size={14} />
               <span className="topbar-pill-text">Chat</span>
               {totalUnread > 0 && (
-                <span className="topbar-badge-count">{totalUnread}</span>
+                <span className="topbar-badge-count tabular-nums">{totalUnread}</span>
               )}
             </Link>
-          )}
-
-          {isLoggedIn && onOpenSwaps && (
-            <button
-              aria-label="Almashuvlarim"
-              className="topbar-icon-pill"
-              onClick={onOpenSwaps}
-              title="Almashuv takliflari va kelishuvlar"
-              type="button"
-            >
-              <ArrowLeftRight size={14} />
-              <span className="topbar-pill-text">Almashuv</span>
-              {pendingSwapsCount > 0 && (
-                <span className="topbar-badge-count">{pendingSwapsCount}</span>
-              )}
-            </button>
           )}
 
           {isLoggedIn && (
@@ -279,8 +268,10 @@ export function Topbar({
                 type="button"
               >
                 <Bell size={14} />
-                {unreadNotificationsCount > 0 && (
-                  <span className="topbar-badge-count">{unreadNotificationsCount}</span>
+                {(unreadNotificationsCount + pendingSwapsCount) > 0 && (
+                  <span className="topbar-badge-count tabular-nums">
+                    {unreadNotificationsCount + pendingSwapsCount}
+                  </span>
                 )}
               </button>
 
@@ -322,7 +313,7 @@ export function Topbar({
               onClick={onWalletClick}
               role="button"
               tabIndex={0}
-              title="Hamyon va tangalar haqida ma'lumot"
+              title="Hamyon va tangalar"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
@@ -331,9 +322,9 @@ export function Topbar({
               }}
             >
               <span className="coin-icon">
-                <Coins aria-hidden="true" size={16} />
+                <Coins aria-hidden="true" size={15} />
               </span>
-              <span className="coin-count">{coins}</span>
+              <span className="coin-count tabular-nums">{coins}</span>
               <span className="coin-label">{text.coinLabel}</span>
               <span className="wallet-divider" />
               <button
@@ -345,15 +336,16 @@ export function Topbar({
                   onClaim()
                 }}
                 title={claimed ? 'Bugun olingan' : 'Kunlik +1 tanga'}
+                type="button"
               >
-                {claimed ? <Check aria-hidden="true" size={14} /> : <Plus aria-hidden="true" size={14} />}
+                {claimed ? <Check aria-hidden="true" size={13} /> : <Plus aria-hidden="true" size={13} />}
                 <span>{claimed ? text.claimed : text.dailyBonus}</span>
               </button>
             </div>
           )}
 
           <button className="button button-primary nav-add" onClick={onAdd} type="button">
-            <Plus aria-hidden="true" size={16} /> {text.addOffer}
+            <Plus aria-hidden="true" size={15} /> {text.addOffer}
           </button>
 
           <div aria-label={text.language} className="language-switcher" role="group">
@@ -372,11 +364,12 @@ export function Topbar({
           </div>
 
           {isLoggedIn ? (
-            <>
+            <div className="account-menu-wrap" ref={accountRef}>
               <button
-                aria-label={`Profilni ko‘rish, ${name}`}
+                aria-expanded={showAccountMenu}
+                aria-label={`Hisob menyusi, ${name}`}
                 className="profile-trigger"
-                onClick={onEditProfile}
+                onClick={() => setShowAccountMenu((v) => !v)}
                 type="button"
               >
                 <img
@@ -390,17 +383,84 @@ export function Topbar({
                 <span className="profile-name">{name || 'Foydalanuvchi'}</span>
                 <ChevronDown aria-hidden="true" className="profile-chevron" size={14} />
               </button>
-              <button
-                aria-label="Chiqish"
-                className="signin-trigger logout-trigger"
-                onClick={onLogout}
-                title="Hisobdan chiqish"
-                type="button"
-              >
-                <LogOut aria-hidden="true" size={14} />
-                <span>Chiqish</span>
-              </button>
-            </>
+
+              {showAccountMenu && (
+                <div className="account-dropdown surface-card">
+                  <div className="account-dropdown-head">
+                    <strong>{name}</strong>
+                    <span>@{username || 'user'}</span>
+                  </div>
+
+                  <button
+                    className="account-menu-item"
+                    onClick={() => {
+                      setShowAccountMenu(false)
+                      onEditProfile()
+                    }}
+                    type="button"
+                  >
+                    <User size={14} />
+                    <span>Profilim</span>
+                  </button>
+
+                  {onOpenSwaps && (
+                    <button
+                      className="account-menu-item"
+                      onClick={() => {
+                        setShowAccountMenu(false)
+                        onOpenSwaps()
+                      }}
+                      type="button"
+                    >
+                      <ArrowLeftRight size={14} />
+                      <span>Almashuvlarim</span>
+                      {pendingSwapsCount > 0 && (
+                        <span className="account-menu-badge tabular-nums">{pendingSwapsCount}</span>
+                      )}
+                    </button>
+                  )}
+
+                  {onWalletClick && (
+                    <button
+                      className="account-menu-item"
+                      onClick={() => {
+                        setShowAccountMenu(false)
+                        onWalletClick()
+                      }}
+                      type="button"
+                    >
+                      <Wallet size={14} />
+                      <span>Hamyon ({coins})</span>
+                    </button>
+                  )}
+
+                  {isStaff && (
+                    <Link
+                      className="account-menu-item"
+                      href="/admin"
+                      onClick={() => setShowAccountMenu(false)}
+                    >
+                      <Shield size={14} />
+                      <span>Admin Console</span>
+                    </Link>
+                  )}
+
+                  <div className="account-menu-divider" />
+
+                  <button
+                    className="account-menu-item is-danger"
+                    onClick={() => {
+                      setShowAccountMenu(false)
+                      onLogout()
+                    }}
+                    type="button"
+                  >
+                    <LogOut size={14} />
+                    <span>Chiqish</span>
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="guest-auth-group">
               <button aria-label={text.signIn} className="signin-trigger" onClick={onSignIn} type="button">

@@ -1,21 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { findUserByEmail, updateUserPassword, verifyOtpChallenge } from '@/lib/db'
-import { parseJsonBody } from '@/lib/api-helpers'
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
+import { applyRateLimit, parseJsonBody } from '@/lib/api-helpers'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request)
-    const rl = checkRateLimit(`reset-pw:${ip}`, 10, 60_000)
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Juda ko‘p urinish. ${rl.retryAfterSec} soniyadan keyin urinib ko‘ring` },
-        { status: 429 }
-      )
-    }
+    const rl = applyRateLimit(request, {
+      key: 'auth:reset-pw',
+      maxNormal: 10,
+      maxBot: 2,
+      windowMs: 60_000,
+    })
+    if (rl) return rl
 
     const parsed = await parseJsonBody<{
       email?: unknown

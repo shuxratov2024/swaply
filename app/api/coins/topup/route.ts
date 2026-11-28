@@ -7,13 +7,16 @@ import {
   validatePromoCode,
   type CoinPackId,
 } from '@/lib/db'
-import { authenticateRequest, parseJsonBody } from '@/lib/api-helpers'
+import { applyRateLimit, authenticateRequest, extractRequestToken, parseJsonBody } from '@/lib/api-helpers'
 
 const VALID_PACK_IDS = new Set<CoinPackId>(['start', 'popular', 'pro', 'vip'])
 const VALID_PROVIDERS = new Set<'payme' | 'click' | 'uzum'>(['payme', 'click', 'uzum'])
 
 export async function GET(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'coins:topup:get', maxNormal: 60, maxBot: 10, windowMs: 60_000 })
+    if (rl) return rl
+
     const { searchParams } = new URL(request.url)
     const promo = searchParams.get('promo')
     const packId = searchParams.get('packId') as CoinPackId | null
@@ -23,8 +26,7 @@ export async function GET(request: NextRequest) {
       : null
 
     let transactions: ReturnType<typeof getUserTransactions> = []
-    const authHeader = request.headers.get('authorization')
-    if (authHeader?.startsWith('Bearer ')) {
+    if (extractRequestToken(request)) {
       const auth = authenticateRequest(request)
       if (!auth.error) {
         transactions = getUserTransactions(auth.user.id)
@@ -45,6 +47,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const rl = applyRateLimit(request, { key: 'coins:topup:post', maxNormal: 10, maxBot: 2, windowMs: 60_000 })
+    if (rl) return rl
+
     const auth = authenticateRequest(request, 'Hamyonni to‘ldirish uchun tizimga kiring')
     if (auth.error) return auth.error
 
