@@ -2,21 +2,38 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BadgeCheck, MapPin, Star, Tag } from 'lucide-react'
-import { getAllOffers, getPublicUserByUsername, getReviewsForUser } from '@/lib/db'
+import { ensureDbReady, getAllOffers, getPublicUserByUsername, getReviewsForUser } from '@/lib/db'
 
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ username: string }>
 }): Promise<Metadata> {
+  await ensureDbReady()
   const { username } = await params
   const member = getPublicUserByUsername(decodeURIComponent(username))
   if (!member) {
-    return { title: 'Foydalanuvchi topilmadi — Swaply' }
+    return { title: 'Foydalanuvchi topilmadi' }
   }
+  const title = `${member.name} (@${member.username})`
+  const description = member.bio || `${member.name} ning Swaply profili va ko‘nikmalari.`
   return {
-    title: `${member.name} (@${member.username}) — Swaply`,
-    description: member.bio || `${member.name} ning Swaply profili va ko‘nikmalari.`,
+    title,
+    description,
+    alternates: {
+      canonical: `/profile/${encodeURIComponent(member.username)}`,
+    },
+    openGraph: {
+      title,
+      description,
+      type: 'profile',
+      images: member.avatar ? [member.avatar] : ['/placeholder-user.jpg'],
+    },
+    twitter: {
+      card: 'summary',
+      title,
+      description,
+    },
   }
 }
 
@@ -25,6 +42,7 @@ export default async function PublicUserProfilePage({
 }: {
   params: Promise<{ username: string }>
 }) {
+  await ensureDbReady()
   const { username } = await params
   const member = getPublicUserByUsername(decodeURIComponent(username))
   if (!member) notFound()
@@ -34,8 +52,23 @@ export default async function PublicUserProfilePage({
   )
   const reviewSummary = getReviewsForUser({ userId: member.id, username: member.username })
 
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Person',
+    name: member.name,
+    alternateName: `@${member.username}`,
+    description: member.bio || undefined,
+    url: `${siteUrl}/profile/${encodeURIComponent(member.username)}`,
+    homeLocation: member.location || 'Toshkent',
+  }
+
   return (
     <div className="detail-page-shell">
+      <script
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        type="application/ld+json"
+      />
       <div className="detail-card surface-card">
         <Link className="legal-back-link" href="/">
           <ArrowLeft size={14} /> Bosh sahifaga qaytish

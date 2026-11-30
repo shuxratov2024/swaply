@@ -100,13 +100,21 @@ export function SkillCard({
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const telegramHref = offer.telegram
-    ? offer.telegram.startsWith('http')
-      ? offer.telegram
-      : `https://t.me/${offer.telegram.replace('@', '').trim()}`
-    : offer.contact?.startsWith('@')
-      ? `https://t.me/${offer.contact.replace('@', '').trim()}`
-      : null
+  const rawTelegram = (offer.telegram || (offer.contact?.trim().startsWith('@') || offer.contact?.includes('t.me/') ? offer.contact : '')).trim()
+  const telegramHref = rawTelegram
+    ? rawTelegram.startsWith('http')
+      ? rawTelegram
+      : rawTelegram.startsWith('t.me/')
+        ? `https://${rawTelegram}`
+        : `https://t.me/${rawTelegram.replace(/^@/, '')}`
+    : null
+  const telegramLabel = rawTelegram
+    ? rawTelegram.startsWith('http') || rawTelegram.startsWith('t.me/')
+      ? 'Telegram'
+      : rawTelegram.startsWith('@')
+        ? rawTelegram
+        : `@${rawTelegram}`
+    : 'Telegram'
 
   const whatsappHref = offer.whatsapp
     ? offer.whatsapp.startsWith('http')
@@ -324,6 +332,18 @@ export function SkillCard({
 
         {isUnlocked ? (
           <div className="revealed-contacts-wrapper">
+            {!isOwner && onStartChat && (offer.userId || offer.username) && (
+              <button
+                className="button button-primary start-chat-chip-btn"
+                onClick={() => onStartChat(offer)}
+                title="2 kishilik maxfiy Direct chatni ochish"
+                type="button"
+              >
+                <MessageCircle size={13} />
+                <span>{locale === 'RU' ? 'Написать в Direct' : locale === 'EN' ? 'Direct chat' : 'Directga yozish'}</span>
+              </button>
+            )}
+
             <div className="revealed-contact-links">
               {telegramHref && (
                 <a
@@ -334,13 +354,7 @@ export function SkillCard({
                   title="Telegram orqali bog‘lanish"
                 >
                   <Send size={11} />
-                  <span>
-                    {offer.telegram
-                      ? offer.telegram.startsWith('@')
-                        ? offer.telegram
-                        : `@${offer.telegram}`
-                      : 'Telegram'}
-                  </span>
+                  <span>{telegramLabel}</span>
                 </a>
               )}
               {whatsappHref && (
@@ -361,34 +375,24 @@ export function SkillCard({
                   <span>{offer.phone}</span>
                 </a>
               )}
-              {!telegramHref && !whatsappHref && !phoneHref && (
+              {!telegramHref && !whatsappHref && !phoneHref && offer.contact && (
                 <span className="contact-chip chip-default">
                   <span>{offer.contact}</span>
                 </span>
               )}
             </div>
 
-            {!isOwner && offer.userId && onStartChat && (
+            {(telegramHref || whatsappHref || phoneHref) && (
               <button
-                className="button button-contact start-chat-chip-btn"
-                onClick={() => onStartChat(offer)}
-                title="1-on-1 shaxsiy chatni boshlash"
+                aria-label="Kontaktni nusxalash"
+                className="copy-contact-button"
+                onClick={handleCopyContact}
+                title="Kontaktni nusxalash"
                 type="button"
               >
-                <MessageCircle size={12} />
-                <span>{locale === 'RU' ? 'Чат' : locale === 'EN' ? 'Chat' : 'Chat'}</span>
+                {copied ? <Check size={12} /> : <Copy size={12} />}
               </button>
             )}
-
-            <button
-              aria-label="Kontaktni nusxalash"
-              className="copy-contact-button"
-              onClick={handleCopyContact}
-              title="Kontaktni nusxalash"
-              type="button"
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
-            </button>
           </div>
         ) : (
           <div className="card-footer-cta-group">

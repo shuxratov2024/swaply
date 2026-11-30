@@ -71,6 +71,8 @@ export type AuthUser = {
   telegram?: string
   whatsapp?: string
   unlockedOfferIds?: string[]
+  favoriteOfferIds?: string[]
+  hideExternalContacts?: boolean
   lastClaimDate?: string
   createdAt?: string
 }
@@ -1117,6 +1119,7 @@ export function ProfileModal({
   coins = 0,
   myOffersCount = 0,
   gender = 'male',
+  hideExternalContacts = false,
   createdAt,
   onClose,
   onSave,
@@ -1129,15 +1132,24 @@ export function ProfileModal({
   coins?: number
   myOffersCount?: number
   gender?: Gender
+  hideExternalContacts?: boolean
   createdAt?: string
   onClose: () => void
-  onSave: (profile: { name: string; username?: string; bio: string; avatar: string; gender?: Gender }) => void
+  onSave: (profile: {
+    name: string
+    username?: string
+    bio: string
+    avatar: string
+    gender?: Gender
+    hideExternalContacts?: boolean
+  }) => void
 }) {
   const [nextName, setNextName] = useState(name)
   const [nextUsername, setNextUsername] = useState(username)
   const [nextGender, setNextGender] = useState<Gender>(gender || 'male')
   const [nextBio, setNextBio] = useState(bio)
   const [nextAvatar, setNextAvatar] = useState(avatar)
+  const [nextHideExternalContacts, setNextHideExternalContacts] = useState(hideExternalContacts)
   const [error, setError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -1186,6 +1198,7 @@ export function ProfileModal({
       bio: nextBio,
       avatar: nextAvatar,
       gender: nextGender,
+      hideExternalContacts: nextHideExternalContacts,
     })
   }
 
@@ -1354,6 +1367,22 @@ export function ProfileModal({
           />
         </div>
 
+        <label className="privacy-toggle-card">
+          <input
+            checked={nextHideExternalContacts}
+            onChange={(e) => setNextHideExternalContacts(e.target.checked)}
+            type="checkbox"
+          />
+          <div>
+            <strong>
+              <ShieldCheck size={14} /> Kontakt maxfiyligi (faqat Swaply Direct)
+            </strong>
+            <span>
+              Yoqilsa, telefon va Telegramingiz begonalarga ko‘rinmaydi — faqat sayt ichidagi 2 kishilik maxfiy Direct chat ochiladi.
+            </span>
+          </div>
+        </label>
+
         <button className="button button-primary" type="submit">
           Saqlash <Check size={14} />
         </button>
@@ -1362,7 +1391,7 @@ export function ProfileModal({
   )
 }
 
-// ---------------- CONFIRM UNLOCK MODAL (KONTAKT OCHISH TASDIG'I) ----------------
+// ---------------- CONFIRM UNLOCK MODAL (SHAXSIY DIRECT OCHISH TASDIG'I) ----------------
 export function ConfirmUnlockModal({
   offer,
   userCoins,
@@ -1380,10 +1409,10 @@ export function ConfirmUnlockModal({
 
   return (
     <ModalFrame
-      description="Ushbu foydalanuvchining aloqa vositalarini ochish"
+      description="Faqat ikkingiz o‘rtangizda maxfiy 1-ga-1 shaxsiy Direct chat ochish"
       onClose={onCancel}
       size="narrow"
-      title="Kontaktni ochishni tasdiqlaysizmi?"
+      title="Shaxsiy Directni ochasizmi?"
     >
       <div className="confirm-unlock-body">
         <div className="confirm-target-card">
@@ -1404,6 +1433,13 @@ export function ConfirmUnlockModal({
           </div>
         </div>
 
+        <div className="confirm-privacy-note">
+          <ShieldCheck size={15} />
+          <span>
+            Maxfiylik himoyasi: shaxsiy suhbat faqat siz va {offer.name} uchun ochiq bo‘ladi.
+          </span>
+        </div>
+
         <div className="confirm-price-box">
           <div className="price-row">
             <span>Amal narxi:</span>
@@ -1419,18 +1455,18 @@ export function ConfirmUnlockModal({
 
         {!hasEnoughCoins ? (
           <div className="insufficient-coins-box">
-            <p>Balansingizda tangalar yetarli emas. Kontaktni ochish uchun hisobingizni to‘ldiring.</p>
+            <p>Balansingizda tangalar yetarli emas. Shaxsiy Directni ochish uchun hamyoningizni to‘ldiring.</p>
             <button className="button button-primary w-full" onClick={onTopUp} type="button">
-              <Coins size={14} /> Balansni to‘ldirish
+              <Coins size={14} /> Hamyonni to‘ldirish
             </button>
           </div>
         ) : (
           <div className="confirm-actions-row">
             <button className="button button-primary confirm-yes-btn" onClick={onConfirm} type="button">
-              <UnlockKeyhole size={14} /> Ha, ochilsin (-1 tanga)
+              <MessageCircle size={14} /> Directni ochish (-1 tanga)
             </button>
             <button className="button button-cream confirm-no-btn" onClick={onCancel} type="button">
-              Yo‘q, bekor qilish
+              Bekor qilish
             </button>
           </div>
         )}
@@ -1441,8 +1477,14 @@ export function ConfirmUnlockModal({
 
 // ---------------- SECURITY NOTICE MODAL ----------------
 export function SecurityNoticeModal({
+  targetName,
+  hasDirectChat,
+  onOpenDirectChat,
   onClose,
 }: {
+  targetName?: string
+  hasDirectChat?: boolean
+  onOpenDirectChat?: () => void
   onClose: () => void
 }) {
   const [secondsLeft, setSecondsLeft] = useState(15)
@@ -1467,9 +1509,17 @@ export function SecurityNoticeModal({
           <ShieldAlert size={28} />
         </div>
 
-        <h3 className="security-notice-title">Muhim Xavfsizlik Eslatmasi</h3>
+        <h3 className="security-notice-title">
+          {hasDirectChat ? 'Shaxsiy Direct ochildi!' : 'Muhim Xavfsizlik Eslatmasi'}
+        </h3>
 
         <div className="security-notice-content">
+          {hasDirectChat && (
+            <p>
+              <strong>{targetName || 'Foydalanuvchi'}</strong> bilan 2 kishilik maxfiy Direct chat yaratildi.
+              Yozishmalar faqat ikkingiz o‘rtangizda himoyalangan.
+            </p>
+          )}
           <p>
             Foydalanuvchi bilan <strong>iloji boricha jamoat joyida yoki ochiq video qo‘ng‘iroqda muloqot qilishni</strong> tavsiya qilamiz.
           </p>
@@ -1486,9 +1536,20 @@ export function SecurityNoticeModal({
           <span className="countdown-indicator">
             Avtomatik yopilish: <strong>{secondsLeft}s</strong>
           </span>
-          <button className="button button-primary security-ok-btn" onClick={onClose} type="button">
-            Tushundim
-          </button>
+          <div className="security-footer-btns">
+            {hasDirectChat && onOpenDirectChat && (
+              <button className="button button-primary" onClick={onOpenDirectChat} type="button">
+                <MessageCircle size={14} /> Directga yozish
+              </button>
+            )}
+            <button
+              className={`button ${hasDirectChat ? 'button-cream' : 'button-primary'} security-ok-btn`}
+              onClick={onClose}
+              type="button"
+            >
+              {hasDirectChat ? 'Keyinroq' : 'Tushundim'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -2462,6 +2523,18 @@ export function WalletModal({
       size="wide"
       title="Swaply Hamyoni"
     >
+      <div className="wallet-steps-bar" aria-label="Hamyon to‘ldirish bosqichlari">
+        <span className={`wallet-step-pill ${step === 'select' ? 'is-active' : 'is-done'}`}>
+          1. Paket va Promo
+        </span>
+        <span className={`wallet-step-pill ${step === 'checkout' ? 'is-active' : step === 'submitted' ? 'is-done' : ''}`}>
+          2. To‘lov cheki
+        </span>
+        <span className={`wallet-step-pill ${step === 'submitted' ? 'is-active' : ''}`}>
+          3. Tasdiqlash
+        </span>
+      </div>
+
       <div className="wallet-card">
         <div className="wallet-card-bg" />
         <div className="wallet-top">

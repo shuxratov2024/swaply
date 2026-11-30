@@ -1,7 +1,27 @@
 import fs from 'fs'
-import path from 'path'
 import crypto from 'crypto'
 import { broadcastAll, sendToUser } from '@/lib/chat-bus'
+import {
+  clearAllCache,
+  getCacheStats,
+  getOrSetCache,
+  invalidateCachePrefix,
+} from '@/lib/cache'
+import {
+  DATA_DIR,
+  LEGACY_JSON_FILE,
+  SQLITE_FILE,
+  ensureDataDirectory,
+  getSqlStorageMetrics,
+  initSqlEngine,
+  isSqlDbReady,
+  persistSqlDb,
+  sqlAll,
+  sqlExec,
+  sqlOne,
+  sqlScalar,
+  sqlTransaction,
+} from '@/lib/sql-storage'
 
 export type UserRole = 'admin' | 'supporter' | 'user'
 
@@ -23,6 +43,7 @@ export type User = {
   whatsapp?: string
   unlockedOfferIds?: string[]
   favoriteOfferIds?: string[]
+  hideExternalContacts?: boolean
   lastClaimDate?: string
   createdAt: string
 }
@@ -143,7 +164,18 @@ export type ReportItem = {
   reasonTitle: string
   description: string
   status: 'pending' | 'reviewed' | 'resolved'
+  resolutionNote?: string
   createdAt: string
+}
+
+export type PlatformSettings = {
+  announcementEnabled: boolean
+  announcementText: string
+  maintenanceMode: boolean
+  signupBonusCoins: number
+  dailyClaimCoins: number
+  allowRegistrations: boolean
+  updatedAt: string
 }
 
 export type OtpChallenge = {
@@ -326,123 +358,17 @@ const DEFAULT_PROMO_CODES: PromoCode[] = [
   },
 ]
 
-const DATA_DIR = path.join(process.cwd(), 'data')
-const DB_FILE = path.join(DATA_DIR, 'swaply.json')
+const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  announcementEnabled: false,
+  announcementText: '',
+  maintenanceMode: false,
+  signupBonusCoins: 5,
+  dailyClaimCoins: 1,
+  allowRegistrations: true,
+  updatedAt: new Date().toISOString(),
+}
 
-const DEFAULT_OFFERS: OfferItem[] = [
-  {
-    id: 'offer-1',
-    name: 'Malika Saidova',
-    username: 'malika_design',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '4.9',
-    verified: true,
-    canTeach: 'UI/UX dizayn',
-    wantsToLearn: 'Ingliz tili',
-    category: 'UI/UX & 3D',
-    description: '3 yillik tajribam bor. Figma’da portfolio va real loyiha ustida birga ishlaymiz.',
-    location: 'Toshkent, Chilonzor',
-    gender: 'female',
-    contact: '@malika_design',
-    telegram: '@malika_design',
-    phone: '+998 90 111 22 33',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'offer-2',
-    name: 'Azizbek Rahimov',
-    username: 'aziz_codes',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '5.0',
-    verified: true,
-    canTeach: 'React & Next.js',
-    wantsToLearn: 'Video montaj',
-    category: 'IT & Dasturlash',
-    description: 'Frontend’da ishga kirishga tayyorlayman. Siz bilan amaliy loyiha qurishga tayyorman.',
-    location: 'Toshkent, Yunusobod',
-    gender: 'male',
-    contact: '@aziz_codes',
-    telegram: '@aziz_codes',
-    whatsapp: '+998 93 456 78 90',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'offer-3',
-    name: 'Sofia Petrova',
-    username: 'sofia_speaks',
-    avatar: 'https://images.unsplash.com/photo-1531123897727-8f129e1688ce?auto=format&fit=crop&w=160&q=85',
-    language: 'RU',
-    rating: '4.8',
-    canTeach: 'IELTS speaking',
-    wantsToLearn: '3D Blender',
-    category: 'Ingliz tili / IELTS',
-    description: 'IELTS 8.0 sohibasi. Speaking klub va talaffuz mashg‘ulotlarini olib boraman.',
-    location: 'Samarqand',
-    gender: 'female',
-    contact: '@sofia_speaks',
-    telegram: '@sofia_speaks',
-    phone: '+998 97 888 77 66',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'offer-4',
-    name: 'Javohir Ergashev',
-    username: 'javohir_frames',
-    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '4.9',
-    verified: true,
-    canTeach: 'Mobilografiya',
-    wantsToLearn: 'Python asoslari',
-    category: 'Mobilografiya',
-    description: 'Telefon bilan cinematic video olish sirlarini ochaman. Ko‘chada amaliy suratga olamiz.',
-    location: 'Toshkent, Mirzo Ulug‘bek',
-    gender: 'male',
-    contact: '@javohir_frames',
-    telegram: '@javohir_frames',
-    phone: '+998 94 333 44 55',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'offer-5',
-    name: 'Nargiza Usmonova',
-    username: 'nargiza_creates',
-    avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '5.0',
-    verified: true,
-    canTeach: 'Grafik dizayn',
-    wantsToLearn: 'SMM strategiya',
-    category: 'UI/UX & 3D',
-    description: 'Brending va vizual tizimlarni noldan yaratishni o‘rgataman. Birga moodboard qilamiz.',
-    location: 'Farg‘ona',
-    gender: 'female',
-    contact: '@nargiza_creates',
-    telegram: '@nargiza_creates',
-    whatsapp: '+998 90 999 00 11',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'offer-6',
-    name: 'Timur Aliyev',
-    username: 'timur_talks',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&q=85',
-    language: 'EN',
-    rating: '4.7',
-    canTeach: 'Rus tili',
-    wantsToLearn: 'Git & GitHub',
-    category: 'IT & Dasturlash',
-    description: 'Native rus tilida so‘zlashuvchiman. Haftada ikki marta erkin muloqot qilamiz.',
-    location: 'Toshkent, Mirobod',
-    gender: 'male',
-    contact: '@timur_talks',
-    telegram: '@timur_talks',
-    phone: '+998 91 222 33 44',
-    createdAt: new Date().toISOString(),
-  },
-]
+const DEFAULT_OFFERS: OfferItem[] = []
 
 // In-memory cache to avoid synchronous disk reads & JSON.parse on every API call
 let cachedDb: DatabaseSchema | null = null
@@ -455,8 +381,8 @@ function normalizeDbData(data: DatabaseSchema): boolean {
     data.users = []
     modified = true
   }
-  if (!Array.isArray(data.offers) || data.offers.length === 0) {
-    data.offers = DEFAULT_OFFERS.map((o) => ({ ...o }))
+  if (!Array.isArray(data.offers)) {
+    data.offers = []
     modified = true
   }
   if (!Array.isArray(data.reports)) {
@@ -535,12 +461,29 @@ function normalizeDbData(data: DatabaseSchema): boolean {
     userById.set(u.id, u)
   })
 
+  const userByUsername = new Map<string, User>()
+  for (const u of data.users) {
+    if (u.username) userByUsername.set(u.username.toLowerCase(), u)
+  }
+
   data.offers.forEach((o) => {
+    if (!o.telegram && o.contact && o.contact.trim().startsWith('@')) {
+      o.telegram = o.contact.trim()
+      modified = true
+    }
     if (!o.username && o.userId) {
       const author = userById.get(o.userId)
       if (author?.username) {
         o.username = author.username
         if (!o.gender && author.gender) o.gender = author.gender
+        modified = true
+      }
+    }
+    if (!o.userId && o.username) {
+      const cleanU = o.username.toLowerCase().trim().replace(/^@/, '')
+      const author = userByUsername.get(cleanU)
+      if (author) {
+        o.userId = author.id
         modified = true
       }
     }
@@ -557,34 +500,609 @@ function normalizeDbData(data: DatabaseSchema): boolean {
   return modified
 }
 
-function writeDbFile(data: DatabaseSchema): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true })
-  }
-  const tempPath = `${DB_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf-8')
+function parseJsonArray<T>(raw: unknown, fallback: T[] = []): T[] {
+  if (typeof raw !== 'string' || !raw.trim()) return fallback
   try {
-    fs.renameSync(tempPath, DB_FILE)
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as T[]) : fallback
   } catch {
-    fs.copyFileSync(tempPath, DB_FILE)
-    try {
-      fs.unlinkSync(tempPath)
-    } catch {}
-  }
-  cachedDb = data
-  try {
-    cachedMtimeMs = fs.statSync(DB_FILE).mtimeMs
-  } catch {
-    cachedMtimeMs = Date.now()
+    return fallback
   }
 }
 
-function ensureDbFile(): DatabaseSchema {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true })
+function readSchemaFromSql(): DatabaseSchema {
+  const users = sqlAll<Record<string, unknown>>('SELECT * FROM users ORDER BY id ASC').map(
+    (r): User => ({
+      id: Number(r.id),
+      name: String(r.name || ''),
+      username: String(r.username || ''),
+      email: String(r.email || ''),
+      password: String(r.password || ''),
+      avatar: String(r.avatar || ''),
+      bio: String(r.bio || ''),
+      gender: (r.gender as User['gender']) || 'other',
+      role: (r.role as UserRole) || 'user',
+      verified: Boolean(r.verified),
+      banned: Boolean(r.banned),
+      coins: Number(r.coins ?? 0),
+      phone: r.phone ? String(r.phone) : undefined,
+      telegram: r.telegram ? String(r.telegram) : undefined,
+      whatsapp: r.whatsapp ? String(r.whatsapp) : undefined,
+      unlockedOfferIds: parseJsonArray<string>(r.unlocked_offer_ids),
+      favoriteOfferIds: parseJsonArray<string>(r.favorite_offer_ids),
+      hideExternalContacts: Boolean(r.hide_external_contacts),
+      lastClaimDate: r.last_claim_date ? String(r.last_claim_date) : undefined,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const offers = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM offers ORDER BY created_at DESC'
+  ).map(
+    (r): OfferItem => ({
+      id: String(r.id),
+      userId: r.user_id !== null && r.user_id !== undefined ? Number(r.user_id) : undefined,
+      name: String(r.name || ''),
+      username: r.username ? String(r.username) : undefined,
+      avatar: String(r.avatar || ''),
+      language: (r.language as OfferItem['language']) || 'UZ',
+      rating: String(r.rating || '5.0'),
+      reviewsCount: r.reviews_count !== null && r.reviews_count !== undefined ? Number(r.reviews_count) : undefined,
+      verified: Boolean(r.verified),
+      canTeach: String(r.can_teach || ''),
+      wantsToLearn: String(r.wants_to_learn || ''),
+      category: String(r.category || ''),
+      description: String(r.description || ''),
+      location: r.location ? String(r.location) : 'Toshkent',
+      gender: (r.gender as OfferItem['gender']) || 'other',
+      contact: String(r.contact || ''),
+      phone: r.phone ? String(r.phone) : undefined,
+      telegram: r.telegram ? String(r.telegram) : undefined,
+      whatsapp: r.whatsapp ? String(r.whatsapp) : undefined,
+      paused: Boolean(r.paused),
+      createdAt: String(r.created_at || new Date().toISOString()),
+      updatedAt: r.updated_at ? String(r.updated_at) : undefined,
+    })
+  )
+
+  const reports = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM reports ORDER BY created_at DESC'
+  ).map(
+    (r): ReportItem => ({
+      id: String(r.id),
+      reporterId: r.reporter_id !== null && r.reporter_id !== undefined ? Number(r.reporter_id) : undefined,
+      reporterName: r.reporter_name ? String(r.reporter_name) : undefined,
+      reporterUsername: r.reporter_username ? String(r.reporter_username) : undefined,
+      targetType: (r.target_type as ReportItem['targetType']) || 'offer',
+      targetId: r.target_id ? String(r.target_id) : undefined,
+      targetName: r.target_name ? String(r.target_name) : undefined,
+      targetUsername: r.target_username ? String(r.target_username) : undefined,
+      reason: (r.reason as ReportItem['reason']) || 'other',
+      reasonTitle: String(r.reason_title || ''),
+      description: String(r.description || ''),
+      status: (r.status as ReportItem['status']) || 'pending',
+      resolutionNote: r.resolution_note ? String(r.resolution_note) : undefined,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const transactions = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM coin_transactions ORDER BY created_at DESC'
+  ).map(
+    (r): CoinTransaction => ({
+      id: String(r.id),
+      userId: Number(r.user_id),
+      userName: String(r.user_name || ''),
+      userUsername: String(r.user_username || ''),
+      type: (r.type as CoinTransaction['type']) || 'spend',
+      packId: r.pack_id ? (String(r.pack_id) as CoinPackId) : undefined,
+      packTitle: r.pack_title ? String(r.pack_title) : undefined,
+      coinsDelta: Number(r.coins_delta ?? 0),
+      amountUzs: Number(r.amount_uzs ?? 0),
+      provider: r.provider ? (String(r.provider) as CoinTransaction['provider']) : undefined,
+      paymentRef: r.payment_ref ? String(r.payment_ref) : undefined,
+      promoCode: r.promo_code ? String(r.promo_code) : undefined,
+      status: (r.status as CoinTransaction['status']) || 'completed',
+      note: r.note ? String(r.note) : undefined,
+      reviewedBy: r.reviewed_by ? String(r.reviewed_by) : undefined,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const promoCodes = sqlAll<Record<string, unknown>>('SELECT * FROM promo_codes ORDER BY created_at DESC').map(
+    (r): PromoCode => ({
+      code: String(r.code),
+      bonusCoins: Number(r.bonus_coins ?? 0),
+      bonusPercent: Number(r.bonus_percent ?? 0),
+      maxUses: Number(r.max_uses ?? 100),
+      usedCount: Number(r.used_count ?? 0),
+      active: Boolean(r.active),
+      description: r.description ? String(r.description) : undefined,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const adminLogs = sqlAll<Record<string, unknown>>('SELECT * FROM admin_logs ORDER BY created_at DESC').map(
+    (r): AdminLog => ({
+      id: String(r.id),
+      actorId: Number(r.actor_id),
+      actorUsername: String(r.actor_username || ''),
+      actorRole: (r.actor_role as UserRole) || 'admin',
+      action: String(r.action || ''),
+      target: String(r.target || ''),
+      details: r.details ? String(r.details) : undefined,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const otpChallenges = sqlAll<Record<string, unknown>>('SELECT * FROM otp_challenges').map(
+    (r): OtpChallenge => ({
+      email: String(r.email || ''),
+      purpose: (r.purpose as OtpChallenge['purpose']) || 'login',
+      codeHash: String(r.code_hash || ''),
+      expiresAt: Number(r.expires_at ?? 0),
+      attempts: Number(r.attempts ?? 0),
+    })
+  )
+
+  const smtpRow = sqlOne<Record<string, unknown>>('SELECT * FROM smtp_settings WHERE id = 1')
+  const smtpSettings: SmtpSettings | undefined = smtpRow
+    ? {
+        host: String(smtpRow.host || 'smtp.gmail.com'),
+        port: Number(smtpRow.port ?? 465),
+        secure: Boolean(smtpRow.secure),
+        user: String(smtpRow.user || ''),
+        pass: String(smtpRow.pass || ''),
+        from: String(smtpRow.from_addr || ''),
+        enabled: Boolean(smtpRow.enabled),
+        updatedAt: smtpRow.updated_at ? String(smtpRow.updated_at) : undefined,
+      }
+    : undefined
+
+  const reviews = sqlAll<Record<string, unknown>>('SELECT * FROM reviews ORDER BY created_at DESC').map(
+    (r): UserReview => ({
+      id: String(r.id),
+      targetUserId: r.target_user_id !== null && r.target_user_id !== undefined ? Number(r.target_user_id) : undefined,
+      targetUsername: String(r.target_username || ''),
+      reviewerId: Number(r.reviewer_id),
+      reviewerName: String(r.reviewer_name || ''),
+      reviewerUsername: String(r.reviewer_username || ''),
+      reviewerAvatar: r.reviewer_avatar ? String(r.reviewer_avatar) : undefined,
+      rating: Number(r.rating ?? 5),
+      comment: String(r.comment || ''),
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const swaps = sqlAll<Record<string, unknown>>('SELECT * FROM swaps ORDER BY created_at DESC').map(
+    (r): SwapRequest => ({
+      id: String(r.id),
+      offerId: String(r.offer_id),
+      offerCanTeach: String(r.offer_can_teach || ''),
+      offerWantsToLearn: String(r.offer_wants_to_learn || ''),
+      senderId: Number(r.sender_id),
+      senderName: String(r.sender_name || ''),
+      senderUsername: String(r.sender_username || ''),
+      receiverId: r.receiver_id !== null && r.receiver_id !== undefined ? Number(r.receiver_id) : undefined,
+      receiverName: String(r.receiver_name || ''),
+      receiverUsername: String(r.receiver_username || ''),
+      proposedSkill: String(r.proposed_skill || ''),
+      message: String(r.message || ''),
+      format: (r.format as SwapRequest['format']) || 'online',
+      scheduleNote: r.schedule_note ? String(r.schedule_note) : undefined,
+      status: (r.status as SwapRequest['status']) || 'pending',
+      createdAt: String(r.created_at || new Date().toISOString()),
+      updatedAt: String(r.updated_at || new Date().toISOString()),
+    })
+  )
+
+  const notifications = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM notifications ORDER BY created_at DESC LIMIT 1000'
+  ).map(
+    (r): AppNotification => ({
+      id: String(r.id),
+      userId: Number(r.user_id),
+      type: (r.type as AppNotification['type']) || 'system',
+      title: String(r.title || ''),
+      body: String(r.body || ''),
+      read: Boolean(r.read),
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const conversations = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM chat_conversations ORDER BY COALESCE(last_message_at, created_at) DESC'
+  ).map(
+    (r): ChatConversation => ({
+      id: String(r.id),
+      type: (r.type as ChatConversation['type']) || 'private',
+      participants: parseJsonArray<number>(r.participants),
+      lastMessage: r.last_message ? String(r.last_message) : undefined,
+      lastMessageAt: r.last_message_at ? String(r.last_message_at) : undefined,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const chatMessages = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM chat_messages ORDER BY created_at ASC'
+  ).map(
+    (r): ChatMessage => ({
+      id: String(r.id),
+      conversationId: String(r.conversation_id),
+      senderId: Number(r.sender_id),
+      senderName: String(r.sender_name || ''),
+      senderUsername: String(r.sender_username || ''),
+      senderAvatar: r.sender_avatar ? String(r.sender_avatar) : undefined,
+      senderRole: (r.sender_role as UserRole) || 'user',
+      senderVerified: Boolean(r.sender_verified),
+      text: String(r.text || ''),
+      readBy: parseJsonArray<number>(r.read_by),
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  const assistantMessages = sqlAll<Record<string, unknown>>(
+    'SELECT * FROM assistant_messages ORDER BY created_at ASC'
+  ).map(
+    (r): AssistantMessage => ({
+      id: String(r.id),
+      userId: Number(r.user_id),
+      role: (r.role as 'user' | 'assistant') || 'user',
+      text: String(r.text || ''),
+      locale: (r.locale as AssistantMessage['locale']) || 'UZ',
+      source: (r.source as AssistantMessage['source']) || 'rule',
+      createdAt: String(r.created_at || new Date().toISOString()),
+    })
+  )
+
+  return {
+    users,
+    offers,
+    reports,
+    transactions,
+    promoCodes,
+    adminLogs,
+    otpChallenges,
+    smtpSettings,
+    reviews,
+    swaps,
+    notifications,
+    conversations,
+    chatMessages,
+    assistantMessages,
+  }
+}
+
+function writeSchemaToSql(data: DatabaseSchema): void {
+  sqlTransaction((db) => {
+    const tablesToClear = [
+      'users',
+      'offers',
+      'reports',
+      'coin_transactions',
+      'promo_codes',
+      'admin_logs',
+      'otp_challenges',
+      'reviews',
+      'swaps',
+      'notifications',
+      'chat_conversations',
+      'chat_messages',
+      'assistant_messages',
+    ]
+    for (const tbl of tablesToClear) {
+      db.run(`DELETE FROM ${tbl}`)
+    }
+
+    for (const u of data.users || []) {
+      db.run(
+        `INSERT INTO users (id, name, username, email, password, avatar, bio, gender, role, verified, banned, coins, phone, telegram, whatsapp, unlocked_offer_ids, favorite_offer_ids, hide_external_contacts, last_claim_date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          u.id,
+          u.name,
+          u.username,
+          u.email,
+          u.password,
+          u.avatar || '',
+          u.bio || '',
+          u.gender || 'other',
+          u.role || 'user',
+          u.verified ? 1 : 0,
+          u.banned ? 1 : 0,
+          u.coins ?? 0,
+          u.phone || '',
+          u.telegram || '',
+          u.whatsapp || '',
+          JSON.stringify(u.unlockedOfferIds || []),
+          JSON.stringify(u.favoriteOfferIds || []),
+          u.hideExternalContacts ? 1 : 0,
+          u.lastClaimDate || null,
+          u.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const o of data.offers || []) {
+      db.run(
+        `INSERT INTO offers (id, user_id, name, username, avatar, language, rating, reviews_count, verified, can_teach, wants_to_learn, category, description, location, gender, contact, phone, telegram, whatsapp, paused, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          o.id,
+          o.userId ?? null,
+          o.name,
+          o.username || '',
+          o.avatar || '',
+          o.language || 'UZ',
+          o.rating || '5.0',
+          o.reviewsCount ?? 0,
+          o.verified ? 1 : 0,
+          o.canTeach,
+          o.wantsToLearn,
+          o.category,
+          o.description,
+          o.location || 'Toshkent',
+          o.gender || 'other',
+          o.contact || '',
+          o.phone || '',
+          o.telegram || '',
+          o.whatsapp || '',
+          o.paused ? 1 : 0,
+          o.createdAt || new Date().toISOString(),
+          o.updatedAt || null,
+        ]
+      )
+    }
+
+    for (const r of data.reports || []) {
+      db.run(
+        `INSERT INTO reports (id, reporter_id, reporter_name, reporter_username, target_type, target_id, target_name, target_username, reason, reason_title, description, status, resolution_note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          r.id,
+          r.reporterId ?? null,
+          r.reporterName || '',
+          r.reporterUsername || '',
+          r.targetType,
+          r.targetId || '',
+          r.targetName || '',
+          r.targetUsername || '',
+          r.reason,
+          r.reasonTitle,
+          r.description,
+          r.status || 'pending',
+          r.resolutionNote || '',
+          r.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const tx of data.transactions || []) {
+      db.run(
+        `INSERT INTO coin_transactions (id, user_id, user_name, user_username, type, pack_id, pack_title, coins_delta, amount_uzs, provider, payment_ref, promo_code, status, note, reviewed_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          tx.id,
+          tx.userId,
+          tx.userName,
+          tx.userUsername,
+          tx.type,
+          tx.packId || null,
+          tx.packTitle || null,
+          tx.coinsDelta,
+          tx.amountUzs ?? 0,
+          tx.provider || null,
+          tx.paymentRef || null,
+          tx.promoCode || null,
+          tx.status,
+          tx.note || null,
+          tx.reviewedBy || null,
+          tx.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const p of data.promoCodes || []) {
+      db.run(
+        `INSERT INTO promo_codes (code, bonus_coins, bonus_percent, max_uses, used_count, active, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          p.code,
+          p.bonusCoins ?? 0,
+          p.bonusPercent ?? 0,
+          p.maxUses ?? 100,
+          p.usedCount ?? 0,
+          p.active ? 1 : 0,
+          p.description || '',
+          p.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const l of data.adminLogs || []) {
+      db.run(
+        `INSERT INTO admin_logs (id, actor_id, actor_username, actor_role, action, target, details, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          l.id,
+          l.actorId,
+          l.actorUsername,
+          l.actorRole,
+          l.action,
+          l.target,
+          l.details || '',
+          l.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const otp of data.otpChallenges || []) {
+      db.run(
+        `INSERT INTO otp_challenges (email, purpose, code_hash, expires_at, attempts)
+         VALUES (?, ?, ?, ?, ?)`,
+        [otp.email, otp.purpose, otp.codeHash, otp.expiresAt, otp.attempts]
+      )
+    }
+
+    if (data.smtpSettings) {
+      const s = data.smtpSettings
+      db.run(
+        `INSERT OR REPLACE INTO smtp_settings (id, host, port, secure, user, pass, from_addr, enabled, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [s.host, s.port, s.secure ? 1 : 0, s.user, s.pass, s.from, s.enabled ? 1 : 0, s.updatedAt || null]
+      )
+    }
+
+    for (const rev of data.reviews || []) {
+      db.run(
+        `INSERT INTO reviews (id, target_user_id, target_username, reviewer_id, reviewer_name, reviewer_username, reviewer_avatar, rating, comment, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          rev.id,
+          rev.targetUserId ?? null,
+          rev.targetUsername,
+          rev.reviewerId,
+          rev.reviewerName,
+          rev.reviewerUsername,
+          rev.reviewerAvatar || '',
+          rev.rating,
+          rev.comment,
+          rev.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const sw of data.swaps || []) {
+      db.run(
+        `INSERT INTO swaps (id, offer_id, offer_can_teach, offer_wants_to_learn, sender_id, sender_name, sender_username, receiver_id, receiver_name, receiver_username, proposed_skill, message, format, schedule_note, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          sw.id,
+          sw.offerId,
+          sw.offerCanTeach,
+          sw.offerWantsToLearn,
+          sw.senderId,
+          sw.senderName,
+          sw.senderUsername,
+          sw.receiverId ?? null,
+          sw.receiverName,
+          sw.receiverUsername,
+          sw.proposedSkill,
+          sw.message || '',
+          sw.format || 'online',
+          sw.scheduleNote || '',
+          sw.status || 'pending',
+          sw.createdAt || new Date().toISOString(),
+          sw.updatedAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const n of data.notifications || []) {
+      db.run(
+        `INSERT INTO notifications (id, user_id, type, title, body, read, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [n.id, n.userId, n.type, n.title, n.body, n.read ? 1 : 0, n.createdAt || new Date().toISOString()]
+      )
+    }
+
+    for (const c of data.conversations || []) {
+      db.run(
+        `INSERT INTO chat_conversations (id, type, participants, last_message, last_message_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          c.id,
+          c.type,
+          JSON.stringify(c.participants || []),
+          c.lastMessage || '',
+          c.lastMessageAt || null,
+          c.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const m of data.chatMessages || []) {
+      db.run(
+        `INSERT INTO chat_messages (id, conversation_id, sender_id, sender_name, sender_username, sender_avatar, sender_role, sender_verified, text, read_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          m.id,
+          m.conversationId,
+          m.senderId,
+          m.senderName,
+          m.senderUsername,
+          m.senderAvatar || '',
+          m.senderRole || 'user',
+          m.senderVerified ? 1 : 0,
+          m.text,
+          JSON.stringify(m.readBy || []),
+          m.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+
+    for (const a of data.assistantMessages || []) {
+      db.run(
+        `INSERT INTO assistant_messages (id, user_id, role, text, locale, source, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          a.id,
+          a.userId,
+          a.role,
+          a.text,
+          a.locale || 'UZ',
+          a.source || 'rule',
+          a.createdAt || new Date().toISOString(),
+        ]
+      )
+    }
+  })
+
+  persistSqlDb()
+}
+
+export async function ensureDbReady(): Promise<void> {
+  await initSqlEngine()
+
+  // Ensure singleton platform_settings row
+  const settingsRow = sqlOne('SELECT id FROM platform_settings WHERE id = 1')
+  if (!settingsRow) {
+    sqlExec(
+      `INSERT INTO platform_settings (id, announcement_enabled, announcement_text, maintenance_mode, signup_bonus_coins, daily_claim_coins, allow_registrations, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        DEFAULT_PLATFORM_SETTINGS.announcementEnabled ? 1 : 0,
+        DEFAULT_PLATFORM_SETTINGS.announcementText,
+        DEFAULT_PLATFORM_SETTINGS.maintenanceMode ? 1 : 0,
+        DEFAULT_PLATFORM_SETTINGS.signupBonusCoins,
+        DEFAULT_PLATFORM_SETTINGS.dailyClaimCoins,
+        DEFAULT_PLATFORM_SETTINGS.allowRegistrations ? 1 : 0,
+        new Date().toISOString(),
+      ]
+    )
+    persistSqlDb()
   }
 
-  if (!fs.existsSync(DB_FILE)) {
+  const offersCount = Number(sqlScalar<number>('SELECT COUNT(*) FROM offers') || 0)
+  const usersCount = Number(sqlScalar<number>('SELECT COUNT(*) FROM users') || 0)
+
+  if (offersCount === 0 && usersCount === 0) {
+    ensureDataDirectory()
+    if (fs.existsSync(LEGACY_JSON_FILE)) {
+      try {
+        const raw = fs.readFileSync(LEGACY_JSON_FILE, 'utf-8')
+        const legacyData = JSON.parse(raw) as DatabaseSchema
+        normalizeDbData(legacyData)
+        writeSchemaToSql(legacyData)
+        cachedDb = legacyData
+        cachedMtimeMs = Date.now()
+        console.info('[Swaply SQL] Legacy data/swaply.json SQLite bazasiga muvaffaqiyatli ko‘chirildi.')
+        return
+      } catch (err) {
+        console.error('[Swaply SQL] Legacy JSON import error, seeding defaults:', err)
+      }
+    }
+
     const initialData: DatabaseSchema = {
       users: [],
       offers: DEFAULT_OFFERS.map((o) => ({ ...o })),
@@ -593,40 +1111,44 @@ function ensureDbFile(): DatabaseSchema {
       promoCodes: DEFAULT_PROMO_CODES.map((p) => ({ ...p })),
       adminLogs: [],
     }
-    writeDbFile(initialData)
-    return initialData
+    normalizeDbData(initialData)
+    writeSchemaToSql(initialData)
+    cachedDb = initialData
+    cachedMtimeMs = Date.now()
+    return
   }
 
-  try {
-    const stat = fs.statSync(DB_FILE)
-    if (cachedDb && stat.mtimeMs === cachedMtimeMs) {
-      return cachedDb
-    }
-
-    const raw = fs.readFileSync(DB_FILE, 'utf-8')
-    const data = JSON.parse(raw) as DatabaseSchema
-    const modified = normalizeDbData(data)
-
-    if (modified) {
-      writeDbFile(data)
-    } else {
-      cachedDb = data
-      cachedMtimeMs = stat.mtimeMs
-    }
-    return data
-  } catch (error) {
-    console.error('Error reading db file, restoring defaults:', error)
-    const fallbackData: DatabaseSchema = {
-      users: [],
-      offers: DEFAULT_OFFERS.map((o) => ({ ...o })),
-      reports: [],
-      transactions: [],
-      promoCodes: DEFAULT_PROMO_CODES.map((p) => ({ ...p })),
-      adminLogs: [],
-    }
-    writeDbFile(fallbackData)
-    return fallbackData
+  if (!cachedDb) {
+    ensureDbFile()
   }
+}
+
+function writeDbFile(data: DatabaseSchema): void {
+  writeSchemaToSql(data)
+  cachedDb = data
+  cachedMtimeMs = Date.now()
+  invalidateCachePrefix('offers:')
+  invalidateCachePrefix('users:')
+  invalidateCachePrefix('stats:')
+  invalidateCachePrefix('admin:')
+  invalidateCachePrefix('settings:')
+}
+
+function ensureDbFile(): DatabaseSchema {
+  if (!isSqlDbReady()) {
+    throw new Error('SQLite bazasi hali ishga tushmagan. Avval await ensureDbReady() chaqiring.')
+  }
+  if (cachedDb) {
+    return cachedDb
+  }
+  const data = readSchemaFromSql()
+  const modified = normalizeDbData(data)
+  if (modified) {
+    writeSchemaToSql(data)
+  }
+  cachedDb = data
+  cachedMtimeMs = Date.now()
+  return data
 }
 
 function getTodayTashkent(): string {
@@ -746,6 +1268,7 @@ export function createUser(data: {
   const nextId = db.users.length > 0 ? Math.max(...db.users.map((u) => u.id)) + 1 : 1
   const cleanUsername = data.username.toLowerCase().trim().replace(/^@/, '')
 
+  const settings = getPlatformSettings()
   const newUser: User = {
     id: nextId,
     name: data.name.trim(),
@@ -756,7 +1279,7 @@ export function createUser(data: {
     role: cleanUsername === 'amir' ? 'admin' : 'user',
     avatar: data.avatar || '',
     bio: data.bio || '',
-    coins: 5,
+    coins: settings.signupBonusCoins ?? 5,
     createdAt: new Date().toISOString(),
   }
   db.users.push(newUser)
@@ -783,6 +1306,9 @@ export function updateUser(
   if (updates.phone !== undefined) user.phone = updates.phone
   if (updates.telegram !== undefined) user.telegram = updates.telegram
   if (updates.whatsapp !== undefined) user.whatsapp = updates.whatsapp
+  if (updates.hideExternalContacts !== undefined) {
+    user.hideExternalContacts = Boolean(updates.hideExternalContacts)
+  }
 
   // Agar foydalanuvchi ismi, avatari, username yoki jinsi o'zgarsa, takliflarda ham yangilash
   if (updates.name !== undefined || updates.avatar !== undefined || updates.username !== undefined || updates.gender !== undefined) {
@@ -869,7 +1395,7 @@ export function spendUserCoin(userId: number, amount: number = 1): { success: bo
   return { success: true, coins: user.coins }
 }
 
-// Taklif kontaktini xavfsiz ochish (faqat tanga yechilgandan keyin kontakt qaytariladi)
+// Taklif kontaktini xavfsiz ochish va avtomatik 2 kishilik shaxsiy chat (lichka) yaratish
 export function unlockOfferContact(
   userId: number,
   offerId: string
@@ -877,6 +1403,10 @@ export function unlockOfferContact(
   success: boolean
   coins?: number
   alreadyUnlocked?: boolean
+  conversationId?: string
+  targetUserId?: number
+  targetUsername?: string
+  privacyProtected?: boolean
   contact?: { contact: string; phone?: string; telegram?: string; whatsapp?: string }
   error?: string
 } {
@@ -889,20 +1419,67 @@ export function unlockOfferContact(
 
   if (!Array.isArray(user.unlockedOfferIds)) user.unlockedOfferIds = []
 
-  const isOwner = offer.userId === userId
+  const targetUser =
+    (offer.userId ? db.users.find((u) => u.id === offer.userId) : undefined) ||
+    (offer.username
+      ? db.users.find((u) => u.username.toLowerCase() === offer.username?.toLowerCase())
+      : undefined)
+
+  const isOwner = offer.userId === userId || targetUser?.id === userId
   const alreadyUnlocked = isOwner || user.unlockedOfferIds.includes(offerId)
-  const contactPayload = {
-    contact: offer.contact || offer.telegram || offer.phone || offer.whatsapp || '',
-    phone: offer.phone,
-    telegram: offer.telegram,
-    whatsapp: offer.whatsapp,
+  const privacyProtected = Boolean(!isOwner && targetUser?.hideExternalContacts)
+
+  const contactPayload = privacyProtected
+    ? { contact: 'Faqat Swaply Lichka orqali' }
+    : {
+        contact: offer.contact || offer.telegram || offer.phone || offer.whatsapp || '',
+        phone: offer.phone,
+        telegram: offer.telegram,
+        whatsapp: offer.whatsapp,
+      }
+
+  const ensurePrivateChat = (notifyNew: boolean): string | undefined => {
+    if (!targetUser || targetUser.id === userId || targetUser.banned) return undefined
+    if (!Array.isArray(db.conversations)) db.conversations = []
+    const convId = buildPrivateConversationId(userId, targetUser.id)
+    let existing = db.conversations.find((c) => c.id === convId && c.type === 'private')
+    if (!existing) {
+      const now = new Date().toISOString()
+      existing = {
+        id: convId,
+        type: 'private',
+        participants: [userId, targetUser.id].sort((a, b) => a - b),
+        lastMessage: '',
+        lastMessageAt: now,
+        createdAt: now,
+      }
+      db.conversations.unshift(existing)
+      if (notifyNew) {
+        pushNotification(db, {
+          userId: targetUser.id,
+          type: 'system',
+          title: 'Yangi shaxsiy chat (lichka)',
+          body: `@${user.username} sizning "${offer.canTeach}" taklifingiz orqali shaxsiy chat ochdi.`,
+        })
+      }
+    }
+    return existing.id
   }
 
   if (alreadyUnlocked) {
+    const convBefore = db.conversations?.length || 0
+    const conversationId = ensurePrivateChat(false)
+    if ((db.conversations?.length || 0) !== convBefore) {
+      writeDbFile(db)
+    }
     return {
       success: true,
       coins: user.coins,
       alreadyUnlocked: true,
+      conversationId,
+      targetUserId: targetUser?.id,
+      targetUsername: targetUser?.username || offer.username,
+      privacyProtected,
       contact: contactPayload,
     }
   }
@@ -912,12 +1489,14 @@ export function unlockOfferContact(
     return {
       success: false,
       coins: currentCoins,
-      error: `Tangalar yetarli emas. Balansingiz: ${currentCoins} ta tanga. Kontaktni ochish uchun kamida 1 ta tanga kerak.`,
+      error: `Tangalar yetarli emas. Balansingiz: ${currentCoins} ta tanga. Lichkani ochish uchun kamida 1 ta tanga kerak.`,
     }
   }
 
   user.coins = currentCoins - 1
   user.unlockedOfferIds.push(offerId)
+  const conversationId = ensurePrivateChat(true)
+
   pushTransaction(db, {
     id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     userId: user.id,
@@ -927,7 +1506,7 @@ export function unlockOfferContact(
     coinsDelta: -1,
     amountUzs: 0,
     status: 'completed',
-    note: `${offer.name} (@${offer.username || 'user'}) kontaktini ochish`,
+    note: `${offer.name} (@${offer.username || 'user'}) bilan shaxsiy lichka ochish`,
     createdAt: new Date().toISOString(),
   })
   writeDbFile(db)
@@ -936,6 +1515,10 @@ export function unlockOfferContact(
     success: true,
     coins: user.coins,
     alreadyUnlocked: false,
+    conversationId,
+    targetUserId: targetUser?.id,
+    targetUsername: targetUser?.username || offer.username,
+    privacyProtected,
     contact: contactPayload,
   }
 }
@@ -947,7 +1530,21 @@ export function sanitizeOfferForViewer(
 ): OfferItem {
   const isOwner = Boolean(viewerUser && offer.userId === viewerUser.id)
   const isUnlocked = Boolean(viewerUser?.unlockedOfferIds?.includes(offer.id))
-  if (isOwner || isUnlocked) {
+  if (isOwner) {
+    return offer
+  }
+  if (isUnlocked) {
+    const db = ensureDbFile()
+    const author = offer.userId ? db.users.find((u) => u.id === offer.userId) : undefined
+    if (author?.hideExternalContacts) {
+      return {
+        ...offer,
+        contact: 'Faqat Swaply Lichka orqali',
+        phone: undefined,
+        telegram: undefined,
+        whatsapp: undefined,
+      }
+    }
     return offer
   }
   return {
@@ -1332,37 +1929,39 @@ function indexReviewsSummary(reviews: UserReview[]) {
 
 // Barcha ommaviy foydalanuvchilar
 export function getAllPublicUsers(): PublicUser[] {
-  const db = ensureDbFile()
-  const getUserOffers = indexOffersByUser(db.offers)
-  const getReviewStat = indexReviewsSummary(db.reviews || [])
+  return getOrSetCache('users:public', 20_000, () => {
+    const db = ensureDbFile()
+    const getUserOffers = indexOffersByUser(db.offers)
+    const getReviewStat = indexReviewsSummary(db.reviews || [])
 
-  return db.users
-    .filter((u) => !u.banned)
-    .map((u) => {
-      const userOffers = getUserOffers(u)
-      const skillsTeach = userOffers.map((o) => o.canTeach).filter(Boolean)
-      const skillsLearn = userOffers.map((o) => o.wantsToLearn).filter(Boolean)
-      const location = userOffers.find((o) => o.location)?.location || 'Toshkent'
-      const rev = getReviewStat(u.id, u.username, '5.0')
+    return db.users
+      .filter((u) => !u.banned)
+      .map((u) => {
+        const userOffers = getUserOffers(u)
+        const skillsTeach = userOffers.map((o) => o.canTeach).filter(Boolean)
+        const skillsLearn = userOffers.map((o) => o.wantsToLearn).filter(Boolean)
+        const location = userOffers.find((o) => o.location)?.location || 'Toshkent'
+        const rev = getReviewStat(u.id, u.username, '5.0')
 
-      return {
-        id: u.id,
-        name: u.name,
-        username: u.username || `user_${u.id}`,
-        avatar: u.avatar || '',
-        bio: u.bio || '',
-        gender: u.gender,
-        role: u.role,
-        rating: rev.rating,
-        reviewsCount: rev.reviewsCount,
-        verified: Boolean(u.verified || u.role === 'admin' || u.role === 'supporter'),
-        offersCount: userOffers.length,
-        skillsTeach,
-        skillsLearn,
-        location,
-        createdAt: u.createdAt,
-      }
-    })
+        return {
+          id: u.id,
+          name: u.name,
+          username: u.username || `user_${u.id}`,
+          avatar: u.avatar || '',
+          bio: u.bio || '',
+          gender: u.gender,
+          role: u.role,
+          rating: rev.rating,
+          reviewsCount: rev.reviewsCount,
+          verified: Boolean(u.verified || u.role === 'admin' || u.role === 'supporter'),
+          offersCount: userOffers.length,
+          skillsTeach,
+          skillsLearn,
+          location,
+          createdAt: u.createdAt,
+        }
+      })
+  })
 }
 
 // Foydalanuvchilarni username va ism orqali qidirish (Header va Search uchun)
@@ -1427,6 +2026,171 @@ export function getAllOffers(
   return offers
 }
 
+export type PaginatedOffersParams = {
+  page?: number
+  limit?: number
+  category?: string
+  gender?: string
+  location?: string
+  search?: string
+  userId?: number
+  viewerUserId?: number
+  favoriteOfferIds?: string[]
+  sort?: 'newest' | 'rating' | 'verified'
+}
+
+export type PaginatedOffersResult = {
+  offers: OfferItem[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+    hasNext: boolean
+    hasPrev: boolean
+  }
+}
+
+export function getOffersPaginated(params: PaginatedOffersParams = {}): PaginatedOffersResult {
+  const page = Math.max(1, Math.floor(params.page || 1))
+  const limit = Math.max(1, Math.min(50, Math.floor(params.limit || 9)))
+  const offset = (page - 1) * limit
+  const sort = params.sort || 'newest'
+  const category = params.category && params.category !== 'all' ? params.category.trim() : ''
+  const gender = params.gender && params.gender !== 'all' ? params.gender.trim() : ''
+  const location = params.location && params.location !== 'all' ? params.location.trim().toLowerCase() : ''
+  const search = params.search ? params.search.trim().toLowerCase() : ''
+  const favIds = params.favoriteOfferIds
+
+  const canUseCache = !params.viewerUserId && !params.userId && !favIds
+  const cacheKey = canUseCache
+    ? `offers:page:${page}:${limit}:${sort}:${category}:${gender}:${location}:${search}`
+    : ''
+
+  const runQuery = (): PaginatedOffersResult => {
+    const db = ensureDbFile()
+    const getReviewStat = indexReviewsSummary(db.reviews || [])
+
+    const conditions: string[] = [
+      '(user_id IS NULL OR user_id NOT IN (SELECT id FROM users WHERE banned = 1))',
+    ]
+    const sqlParams: Array<string | number> = []
+
+    if (params.viewerUserId) {
+      conditions.push('(paused = 0 OR user_id = ?)')
+      sqlParams.push(params.viewerUserId)
+    } else {
+      conditions.push('paused = 0')
+    }
+
+    if (params.userId) {
+      conditions.push('user_id = ?')
+      sqlParams.push(params.userId)
+    }
+
+    if (favIds) {
+      if (favIds.length === 0) {
+        return {
+          offers: [],
+          pagination: { page, limit, total: 0, totalPages: 1, hasNext: false, hasPrev: page > 1 },
+        }
+      }
+      conditions.push(`id IN (${favIds.map(() => '?').join(', ')})`)
+      sqlParams.push(...favIds)
+    }
+
+    if (gender) {
+      conditions.push('gender = ?')
+      sqlParams.push(gender)
+    }
+
+    if (category) {
+      conditions.push('category = ?')
+      sqlParams.push(category)
+    }
+
+    if (location) {
+      conditions.push('LOWER(location) LIKE ?')
+      sqlParams.push(`%${location}%`)
+    }
+
+    if (search) {
+      const pat = `%${search}%`
+      conditions.push(
+        '(LOWER(name) LIKE ? OR LOWER(username) LIKE ? OR LOWER(can_teach) LIKE ? OR LOWER(wants_to_learn) LIKE ? OR LOWER(category) LIKE ? OR LOWER(description) LIKE ? OR LOWER(location) LIKE ?)'
+      )
+      sqlParams.push(pat, pat, pat, pat, pat, pat, pat)
+    }
+
+    const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+    let orderBy = 'ORDER BY created_at DESC'
+    if (sort === 'rating') {
+      orderBy = 'ORDER BY CAST(rating AS REAL) DESC, created_at DESC'
+    } else if (sort === 'verified') {
+      orderBy = 'ORDER BY verified DESC, created_at DESC'
+    }
+
+    const total = Number(
+      sqlScalar<number>(`SELECT COUNT(*) AS cnt FROM offers ${whereClause}`, sqlParams) || 0
+    )
+    const totalPages = Math.max(1, Math.ceil(total / limit))
+    const safePage = Math.min(page, totalPages)
+    const safeOffset = (safePage - 1) * limit
+
+    const rows = sqlAll<Record<string, unknown>>(
+      `SELECT * FROM offers ${whereClause} ${orderBy} LIMIT ? OFFSET ?`,
+      [...sqlParams, limit, safeOffset]
+    )
+
+    const offers: OfferItem[] = rows.map((r) => {
+      const item: OfferItem = {
+        id: String(r.id),
+        userId: r.user_id !== null && r.user_id !== undefined ? Number(r.user_id) : undefined,
+        name: String(r.name || ''),
+        username: r.username ? String(r.username) : undefined,
+        avatar: String(r.avatar || ''),
+        language: (r.language as OfferItem['language']) || 'UZ',
+        rating: String(r.rating || '5.0'),
+        reviewsCount: r.reviews_count !== null && r.reviews_count !== undefined ? Number(r.reviews_count) : undefined,
+        verified: Boolean(r.verified),
+        canTeach: String(r.can_teach || ''),
+        wantsToLearn: String(r.wants_to_learn || ''),
+        category: String(r.category || ''),
+        description: String(r.description || ''),
+        location: r.location ? String(r.location) : 'Toshkent',
+        gender: (r.gender as OfferItem['gender']) || 'other',
+        contact: String(r.contact || ''),
+        phone: r.phone ? String(r.phone) : undefined,
+        telegram: r.telegram ? String(r.telegram) : undefined,
+        whatsapp: r.whatsapp ? String(r.whatsapp) : undefined,
+        paused: Boolean(r.paused),
+        createdAt: String(r.created_at || new Date().toISOString()),
+        updatedAt: r.updated_at ? String(r.updated_at) : undefined,
+      }
+      const rev = getReviewStat(item.userId, item.username, item.rating || '5.0')
+      return {
+        ...item,
+        rating: rev.reviewsCount > 0 ? rev.rating : item.rating || '5.0',
+        reviewsCount: rev.reviewsCount,
+      }
+    })
+
+    return {
+      offers,
+      pagination: {
+        page: safePage,
+        limit,
+        total,
+        totalPages,
+        hasNext: safePage < totalPages,
+        hasPrev: safePage > 1,
+      },
+    }
+  }
+
+  return canUseCache ? getOrSetCache(cacheKey, 15_000, runQuery) : runQuery()
+}
+
 export function getOfferById(offerId: string): OfferItem | undefined {
   const db = ensureDbFile()
   const bannedUserIds = new Set(db.users.filter((u) => u.banned).map((u) => u.id))
@@ -1448,16 +2212,18 @@ export function getPublicUserByUsername(username: string): PublicUser | undefine
 }
 
 export function getPlatformPublicStats() {
-  const db = ensureDbFile()
-  const activeUsers = (db.users || []).filter((u) => !u.banned).length
-  const bannedIds = new Set((db.users || []).filter((u) => u.banned).map((u) => u.id))
-  const activeOffers = (db.offers || []).filter((o) => !o.paused && !(o.userId && bannedIds.has(o.userId))).length
-  const completedSwaps = (db.swaps || []).filter((s) => s.status === 'completed').length
-  return {
-    totalMembers: activeUsers,
-    activeOffers,
-    completedSwaps,
-  }
+  return getOrSetCache('stats:public', 15_000, () => {
+    const db = ensureDbFile()
+    const activeUsers = (db.users || []).filter((u) => !u.banned).length
+    const bannedIds = new Set((db.users || []).filter((u) => u.banned).map((u) => u.id))
+    const activeOffers = (db.offers || []).filter((o) => !o.paused && !(o.userId && bannedIds.has(o.userId))).length
+    const completedSwaps = (db.swaps || []).filter((s) => s.status === 'completed').length
+    return {
+      totalMembers: activeUsers,
+      activeOffers,
+      completedSwaps,
+    }
+  })
 }
 
 export function createOffer(data: Omit<OfferItem, 'id' | 'createdAt'>): OfferItem {
@@ -1574,7 +2340,8 @@ export function claimDailyReward(userId: number): { success: boolean; coins?: nu
     return { success: false, error: 'Siz bugungi bonus tangani olgansiz. Ertaga yana kiring!', alreadyClaimed: true }
   }
 
-  user.coins = (user.coins || 0) + 1
+  const dailyReward = Math.max(1, getPlatformSettings().dailyClaimCoins || 1)
+  user.coins = (user.coins || 0) + dailyReward
   user.lastClaimDate = today
   pushTransaction(db, {
     id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -1582,7 +2349,7 @@ export function claimDailyReward(userId: number): { success: boolean; coins?: nu
     userName: user.name,
     userUsername: user.username,
     type: 'daily_bonus',
-    coinsDelta: 1,
+    coinsDelta: dailyReward,
     amountUzs: 0,
     status: 'completed',
     note: 'Kunlik bepul bonus',
@@ -1629,100 +2396,264 @@ export function getAllReports(): ReportItem[] {
 export function updateReportStatus(
   reportId: string,
   status: 'pending' | 'reviewed' | 'resolved',
-  actor?: { id: number; username: string; role?: UserRole }
+  actor?: { id: number; username: string; role?: UserRole },
+  resolutionNote?: string
 ): boolean {
   const db = ensureDbFile()
   if (!Array.isArray(db.reports)) return false
   const rep = db.reports.find((r) => r.id === reportId)
   if (!rep) return false
   rep.status = status
+  if (resolutionNote !== undefined) {
+    rep.resolutionNote = resolutionNote.trim().slice(0, 500)
+  }
   if (actor) {
-    pushAdminLog(db, actor, 'Shikoyat holati o‘zgartirildi', rep.id, `Status: ${status}`)
+    pushAdminLog(
+      db,
+      actor,
+      'Shikoyat holati o‘zgartirildi',
+      rep.id,
+      resolutionNote ? `Status: ${status} (${resolutionNote.trim().slice(0, 60)})` : `Status: ${status}`
+    )
   }
   writeDbFile(db)
   return true
 }
 
-// ---------------- ADMIN DASHBOARD & ANALYTICS ----------------
-export function getAdminStats() {
-  const db = ensureDbFile()
-  const users = db.users || []
-  const offers = db.offers || []
-  const reports = db.reports || []
-  const transactions = db.transactions || []
-  const swaps = db.swaps || []
-  const reviews = db.reviews || []
-  const chatMessages = db.chatMessages || []
-
-  let maleCount = 0
-  let femaleCount = 0
-  let otherCount = 0
-  let adminsCount = 0
-  let supportersCount = 0
-  let bannedCount = 0
-
-  for (const u of users) {
-    if (u.gender === 'male') maleCount++
-    else if (u.gender === 'female') femaleCount++
-    else otherCount++
-
-    if (u.role === 'admin') adminsCount++
-    else if (u.role === 'supporter') supportersCount++
-    if (u.banned) bannedCount++
-  }
-
-  let pendingReports = 0
-  for (const r of reports) {
-    if (r.status === 'pending') pendingReports++
-  }
-
-  let pendingTopups = 0
-  let totalRevenueUzs = 0
-  for (const tx of transactions) {
-    if (tx.type === 'topup') {
-      if (tx.status === 'pending') pendingTopups++
-      if (tx.status === 'completed') totalRevenueUzs += tx.amountUzs || 0
+export function getPlatformSettings(): PlatformSettings {
+  return getOrSetCache('settings:platform', 30_000, () => {
+    const row = sqlOne<Record<string, unknown>>('SELECT * FROM platform_settings WHERE id = 1')
+    if (!row) return { ...DEFAULT_PLATFORM_SETTINGS }
+    return {
+      announcementEnabled: Boolean(row.announcement_enabled),
+      announcementText: String(row.announcement_text || ''),
+      maintenanceMode: Boolean(row.maintenance_mode),
+      signupBonusCoins: Number(row.signup_bonus_coins ?? 5),
+      dailyClaimCoins: Number(row.daily_claim_coins ?? 1),
+      allowRegistrations: row.allow_registrations !== 0,
+      updatedAt: String(row.updated_at || new Date().toISOString()),
     }
+  })
+}
+
+export function savePlatformSettings(
+  updates: Partial<Omit<PlatformSettings, 'updatedAt'>>,
+  actor: { id: number; username: string; role?: UserRole }
+): PlatformSettings {
+  const current = getPlatformSettings()
+  const next: PlatformSettings = {
+    announcementEnabled:
+      updates.announcementEnabled !== undefined
+        ? Boolean(updates.announcementEnabled)
+        : current.announcementEnabled,
+    announcementText:
+      updates.announcementText !== undefined
+        ? String(updates.announcementText).trim().slice(0, 240)
+        : current.announcementText,
+    maintenanceMode:
+      updates.maintenanceMode !== undefined ? Boolean(updates.maintenanceMode) : current.maintenanceMode,
+    signupBonusCoins:
+      updates.signupBonusCoins !== undefined
+        ? Math.max(0, Math.min(100, Math.floor(updates.signupBonusCoins)))
+        : current.signupBonusCoins,
+    dailyClaimCoins:
+      updates.dailyClaimCoins !== undefined
+        ? Math.max(1, Math.min(20, Math.floor(updates.dailyClaimCoins)))
+        : current.dailyClaimCoins,
+    allowRegistrations:
+      updates.allowRegistrations !== undefined
+        ? Boolean(updates.allowRegistrations)
+        : current.allowRegistrations,
+    updatedAt: new Date().toISOString(),
   }
 
-  const completedSwaps = swaps.filter((s) => s.status === 'completed').length
+  sqlExec(
+    `INSERT OR REPLACE INTO platform_settings (id, announcement_enabled, announcement_text, maintenance_mode, signup_bonus_coins, daily_claim_coins, allow_registrations, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      next.announcementEnabled ? 1 : 0,
+      next.announcementText,
+      next.maintenanceMode ? 1 : 0,
+      next.signupBonusCoins,
+      next.dailyClaimCoins,
+      next.allowRegistrations ? 1 : 0,
+      next.updatedAt,
+    ]
+  )
+  persistSqlDb()
+  const db = ensureDbFile()
+  pushAdminLog(
+    db,
+    actor,
+    'Platforma sozlamalari yangilandi',
+    'platform_settings',
+    `E'lon: ${next.announcementEnabled ? 'ON' : 'OFF'}, Kunlik bonus: ${next.dailyClaimCoins}`
+  )
+  writeDbFile(db)
+  invalidateCachePrefix('settings:')
+  return next
+}
 
-  // Build last 7 days activity series
-  const dayBuckets: Array<{ date: string; label: string; users: number; offers: number; swaps: number }> = []
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400_000)
-    const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(d)
-    const label = iso.slice(5)
-    dayBuckets.push({
-      date: iso,
-      label,
-      users: users.filter((u) => (u.createdAt || '').startsWith(iso)).length,
-      offers: offers.filter((o) => (o.createdAt || '').startsWith(iso)).length,
-      swaps: swaps.filter((s) => (s.createdAt || '').startsWith(iso)).length,
+export function adminBroadcastNotification(
+  data: { title: string; body: string },
+  actor: { id: number; username: string; role?: UserRole }
+): number {
+  const db = ensureDbFile()
+  const activeUsers = (db.users || []).filter((u) => !u.banned)
+  for (const user of activeUsers) {
+    pushNotification(db, {
+      userId: user.id,
+      type: 'system',
+      title: data.title.trim().slice(0, 120),
+      body: data.body.trim().slice(0, 400),
     })
   }
+  pushAdminLog(
+    db,
+    actor,
+    'Ommaviy bildirishnoma yuborildi',
+    `${activeUsers.length} ta a'zo`,
+    data.title.trim().slice(0, 80)
+  )
+  writeDbFile(db)
+  return activeUsers.length
+}
 
-  return {
-    totalUsers: users.length,
-    totalOffers: offers.length,
-    totalReports: reports.length,
-    pendingReports,
-    pendingTopups,
-    totalRevenueUzs,
-    totalSwaps: swaps.length,
-    completedSwaps,
-    totalReviews: reviews.length,
-    totalChatMessages: chatMessages.length,
-    adminsCount,
-    supportersCount,
-    bannedCount,
-    genderStats: {
-      male: maleCount,
-      female: femaleCount,
-      other: otherCount,
-    },
-    activity7d: dayBuckets,
+export function adminUpdateSwapStatus(
+  swapId: string,
+  status: SwapRequest['status'],
+  actor: { id: number; username: string; role?: UserRole }
+): boolean {
+  const db = ensureDbFile()
+  const swap = (db.swaps || []).find((s) => s.id === swapId)
+  if (!swap) return false
+  swap.status = status
+  swap.updatedAt = new Date().toISOString()
+  pushAdminLog(
+    db,
+    actor,
+    'Almashuv holati o‘zgartirildi',
+    `${swap.senderUsername} ↔ ${swap.receiverUsername}`,
+    `Status: ${status}`
+  )
+  pushNotification(db, {
+    userId: swap.senderId,
+    type: 'swap_update',
+    title: 'Almashuv holati moderator tomonidan yangilandi',
+    body: `"${swap.offerCanTeach}" almashuvi holati: ${status}`,
+  })
+  if (swap.receiverId) {
+    pushNotification(db, {
+      userId: swap.receiverId,
+      type: 'swap_update',
+      title: 'Almashuv holati moderator tomonidan yangilandi',
+      body: `"${swap.offerCanTeach}" almashuvi holati: ${status}`,
+    })
   }
+  writeDbFile(db)
+  return true
+}
+
+export function getSystemDiagnostics() {
+  return {
+    storage: getSqlStorageMetrics(),
+    cache: getCacheStats(),
+    uptimeSec: Math.round(process.uptime()),
+    nodeVersion: process.version,
+    memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+  }
+}
+
+export function clearServerCacheByAdmin(actor: { id: number; username: string; role?: UserRole }): number {
+  const cleared = clearAllCache()
+  const db = ensureDbFile()
+  pushAdminLog(db, actor, 'Server keshi tozalandi', 'cache', `${cleared} ta yozuv o‘chirildi`)
+  writeDbFile(db)
+  return cleared
+}
+
+// ---------------- ADMIN DASHBOARD & ANALYTICS ----------------
+export function getAdminStats() {
+  return getOrSetCache('admin:stats', 15_000, () => {
+    const db = ensureDbFile()
+    const users = db.users || []
+    const offers = db.offers || []
+    const reports = db.reports || []
+    const transactions = db.transactions || []
+    const swaps = db.swaps || []
+    const reviews = db.reviews || []
+    const chatMessages = db.chatMessages || []
+
+    let maleCount = 0
+    let femaleCount = 0
+    let otherCount = 0
+    let adminsCount = 0
+    let supportersCount = 0
+    let bannedCount = 0
+
+    for (const u of users) {
+      if (u.gender === 'male') maleCount++
+      else if (u.gender === 'female') femaleCount++
+      else otherCount++
+
+      if (u.role === 'admin') adminsCount++
+      else if (u.role === 'supporter') supportersCount++
+      if (u.banned) bannedCount++
+    }
+
+    let pendingReports = 0
+    for (const r of reports) {
+      if (r.status === 'pending') pendingReports++
+    }
+
+    let pendingTopups = 0
+    let totalRevenueUzs = 0
+    for (const tx of transactions) {
+      if (tx.type === 'topup') {
+        if (tx.status === 'pending') pendingTopups++
+        if (tx.status === 'completed') totalRevenueUzs += tx.amountUzs || 0
+      }
+    }
+
+    const completedSwaps = swaps.filter((s) => s.status === 'completed').length
+
+    // Build last 7 days activity series
+    const dayBuckets: Array<{ date: string; label: string; users: number; offers: number; swaps: number }> = []
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400_000)
+      const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(d)
+      const label = iso.slice(5)
+      dayBuckets.push({
+        date: iso,
+        label,
+        users: users.filter((u) => (u.createdAt || '').startsWith(iso)).length,
+        offers: offers.filter((o) => (o.createdAt || '').startsWith(iso)).length,
+        swaps: swaps.filter((s) => (s.createdAt || '').startsWith(iso)).length,
+      })
+    }
+
+    return {
+      totalUsers: users.length,
+      totalOffers: offers.length,
+      totalReports: reports.length,
+      pendingReports,
+      pendingTopups,
+      totalRevenueUzs,
+      totalSwaps: swaps.length,
+      completedSwaps,
+      totalReviews: reviews.length,
+      totalChatMessages: chatMessages.length,
+      adminsCount,
+      supportersCount,
+      bannedCount,
+      genderStats: {
+        male: maleCount,
+        female: femaleCount,
+        other: otherCount,
+      },
+      activity7d: dayBuckets,
+    }
+  })
 }
 
 export function getAllSwapsForAdmin(): SwapRequest[] {
@@ -2552,7 +3483,7 @@ export function canUserAccessConversation(
   if (conv.type === 'community') {
     return { allowed: true, conversation: conv }
   }
-  if (!conv.participants.includes(userId)) {
+  if (conv.participants.length !== 2 || !conv.participants.includes(userId)) {
     return { allowed: false, error: 'Bu suhbatga kirish huquqingiz yo‘q', status: 403 }
   }
   const otherId = conv.participants.find((id) => id !== userId)

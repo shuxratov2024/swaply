@@ -6,7 +6,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'auth:me', maxNormal: 90, maxBot: 15, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Token topilmadi')
+    const auth = await authenticateRequest(request, 'Token topilmadi')
     if (auth.error) return auth.error
 
     return NextResponse.json({

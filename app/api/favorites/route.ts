@@ -6,7 +6,7 @@ export async function GET(request: NextRequest) {
   const rl = applyRateLimit(request, { key: 'favorites:get', maxNormal: 60, maxBot: 10, windowMs: 60_000 })
   if (rl) return rl
 
-  const auth = authenticateRequest(request, 'Sevimlilarni ko‘rish uchun tizimga kiring')
+  const auth = await authenticateRequest(request, 'Sevimlilarni ko‘rish uchun tizimga kiring')
   if (auth.error) return auth.error
 
   return NextResponse.json({ favorites: auth.user.favoriteOfferIds || [] })
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
   const rl = applyRateLimit(request, { key: 'favorites:post', maxNormal: 40, maxBot: 5, windowMs: 60_000 })
   if (rl) return rl
 
-  const auth = authenticateRequest(request, 'Sevimlilarga saqlash uchun tizimga kiring')
+  const auth = await authenticateRequest(request, 'Sevimlilarga saqlash uchun tizimga kiring')
   if (auth.error) return auth.error
 
   const parsed = await parseJsonBody<{ offerId?: unknown }>(request)
@@ -34,7 +34,7 @@ export async function PUT(request: NextRequest) {
   const rl = applyRateLimit(request, { key: 'favorites:sync', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
   if (rl) return rl
 
-  const auth = authenticateRequest(request, 'Sevimlilarni sinxronlash uchun tizimga kiring')
+  const auth = await authenticateRequest(request, 'Sevimlilarni sinxronlash uchun tizimga kiring')
   if (auth.error) return auth.error
 
   const parsed = await parseJsonBody<{ offerIds?: unknown }>(request)

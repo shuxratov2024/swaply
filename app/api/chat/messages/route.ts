@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     const ipRl = applyRateLimit(request, { key: 'chat:msg:ip', maxNormal: 45, maxBot: 4, windowMs: 60_000 })
     if (ipRl) return ipRl
 
-    const auth = authenticateRequest(request, 'Xabar yuborish uchun avval tizimga kiring')
+    const auth = await authenticateRequest(request, 'Xabar yuborish uchun avval tizimga kiring')
     if (auth.error) return auth.error
 
     // Spam protection: max 1 message per 1.5s per user

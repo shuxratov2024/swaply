@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import {
+  ensureDbReady,
   getAdminStats,
   getAdminUsersList,
   getAllReports,
@@ -10,6 +11,12 @@ import {
   getAllSwapsForAdmin,
   getAllReviewsForAdmin,
   getCommunityMessagesForAdmin,
+  getPlatformSettings,
+  savePlatformSettings,
+  getSystemDiagnostics,
+  clearServerCacheByAdmin,
+  adminBroadcastNotification,
+  adminUpdateSwapStatus,
   adminDeleteOffer,
   adminDeleteReview,
   adminDeleteChatMessage,
@@ -28,11 +35,19 @@ import {
   getMaskedSmtpSettings,
   saveSmtpSettings,
   type UserRole,
+  type SwapRequest,
 } from '@/lib/db'
 import { applyRateLimit, isAdminUser, parseJsonBody, requireStaff } from '@/lib/api-helpers'
 import { sendTestSmtpEmail } from '@/lib/mailer'
 
 const VALID_REPORT_STATUSES = new Set(['pending', 'reviewed', 'resolved'])
+const VALID_SWAP_STATUSES = new Set<SwapRequest['status']>([
+  'pending',
+  'accepted',
+  'declined',
+  'completed',
+  'cancelled',
+])
 const VALID_ROLES = new Set<UserRole>(['admin', 'supporter', 'user'])
 
 export async function GET(request: NextRequest) {
@@ -40,9 +55,10 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'admin:get', maxNormal: 60, maxBot: 5, windowMs: 60_000 })
     if (rl) return rl
 
-    const staffAuth = requireStaff(request)
+    const staffAuth = await requireStaff(request)
     if (staffAuth.error) return staffAuth.error
 
+    await ensureDbReady()
     const { searchParams } = new URL(request.url)
     const query = searchParams.get('query') || ''
 
@@ -55,21 +71,28 @@ export async function GET(request: NextRequest) {
     const swaps = getAllSwapsForAdmin()
     const reviews = getAllReviewsForAdmin()
     const communityMessages = getCommunityMessagesForAdmin()
+    const platformSettings = getPlatformSettings()
+    const diagnostics = getSystemDiagnostics()
     const smtp = isAdminUser(staffAuth.user) ? getMaskedSmtpSettings() : undefined
 
-    return NextResponse.json({
-      currentRole: isAdminUser(staffAuth.user) ? 'admin' : 'supporter',
-      stats,
-      users,
-      reports,
-      transactions,
-      promoCodes,
-      logs,
-      swaps,
-      reviews,
-      communityMessages,
-      ...(smtp ? { smtp } : {}),
-    })
+    return NextResponse.json(
+      {
+        currentRole: isAdminUser(staffAuth.user) ? 'admin' : 'supporter',
+        stats,
+        users,
+        reports,
+        transactions,
+        promoCodes,
+        logs,
+        swaps,
+        reviews,
+        communityMessages,
+        platformSettings,
+        diagnostics,
+        ...(smtp ? { smtp } : {}),
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    )
   } catch (error) {
     console.error('Admin GET error:', error)
     return NextResponse.json({ error: 'Admin ma’lumotlarini yuklashda xatolik' }, { status: 500 })
@@ -81,8 +104,10 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'admin:post', maxNormal: 40, maxBot: 3, windowMs: 60_000 })
     if (rl) return rl
 
-    const staffAuth = requireStaff(request)
+    const staffAuth = await requireStaff(request)
     if (staffAuth.error) return staffAuth.error
+
+    await ensureDbReady()
 
     const actor = {
       id: staffAuth.user.id,
@@ -138,15 +163,33 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'updateReport') {
-      const { reportId, status } = parsed.data
+      const { reportId, status, resolutionNote } = parsed.data
       if (
         typeof reportId !== 'string' || !reportId ||
         typeof status !== 'string' || !VALID_REPORT_STATUSES.has(status)
       ) {
         return NextResponse.json({ error: 'reportId va to‘g‘ri status kerak' }, { status: 400 })
       }
-      const ok = updateReportStatus(reportId, status as 'pending' | 'reviewed' | 'resolved', actor)
+      const ok = updateReportStatus(
+        reportId,
+        status as 'pending' | 'reviewed' | 'resolved',
+        actor,
+        typeof resolutionNote === 'string' ? resolutionNote : undefined
+      )
       if (!ok) return NextResponse.json({ error: 'Shikoyat topilmadi' }, { status: 404 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'updateSwapStatus') {
+      const { swapId, status } = parsed.data
+      if (
+        typeof swapId !== 'string' || !swapId ||
+        typeof status !== 'string' || !VALID_SWAP_STATUSES.has(status as SwapRequest['status'])
+      ) {
+        return NextResponse.json({ error: 'swapId va to‘g‘ri almashuv holati kerak' }, { status: 400 })
+      }
+      const ok = adminUpdateSwapStatus(swapId, status as SwapRequest['status'], actor)
+      if (!ok) return NextResponse.json({ error: 'Almashuv topilmadi' }, { status: 404 })
       return NextResponse.json({ success: true })
     }
 
@@ -339,6 +382,47 @@ export async function POST(request: NextRequest) {
         success: true,
         message: `Test xabar ${targetEmail} manziliga yuborildi!`,
       })
+    }
+
+    if (action === 'savePlatformSettings') {
+      const {
+        announcementEnabled,
+        announcementText,
+        maintenanceMode,
+        signupBonusCoins,
+        dailyClaimCoins,
+        allowRegistrations,
+      } = parsed.data
+      const saved = savePlatformSettings(
+        {
+          announcementEnabled:
+            typeof announcementEnabled === 'boolean' ? announcementEnabled : undefined,
+          announcementText: typeof announcementText === 'string' ? announcementText : undefined,
+          maintenanceMode: typeof maintenanceMode === 'boolean' ? maintenanceMode : undefined,
+          signupBonusCoins:
+            typeof signupBonusCoins === 'number' ? signupBonusCoins : undefined,
+          dailyClaimCoins:
+            typeof dailyClaimCoins === 'number' ? dailyClaimCoins : undefined,
+          allowRegistrations:
+            typeof allowRegistrations === 'boolean' ? allowRegistrations : undefined,
+        },
+        actor
+      )
+      return NextResponse.json({ success: true, platformSettings: saved })
+    }
+
+    if (action === 'broadcastNotification') {
+      const { title, body } = parsed.data
+      if (typeof title !== 'string' || title.trim().length < 2 || typeof body !== 'string' || body.trim().length < 2) {
+        return NextResponse.json({ error: 'Sarlavha va xabar matni majburiy' }, { status: 400 })
+      }
+      const sentCount = adminBroadcastNotification({ title, body }, actor)
+      return NextResponse.json({ success: true, sentCount })
+    }
+
+    if (action === 'clearCache') {
+      const cleared = clearServerCacheByAdmin(actor)
+      return NextResponse.json({ success: true, cleared, diagnostics: getSystemDiagnostics() })
     }
 
     return NextResponse.json({ error: 'Noma’lum amal' }, { status: 400 })

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createReport, getAllReports, updateReportStatus, findUserById } from '@/lib/db'
+import { createReport, ensureDbReady, getAllReports, updateReportStatus, findUserById } from '@/lib/db'
 import { verifyToken } from '@/lib/auth'
 import { applyRateLimit, extractRequestToken, parseJsonBody, requireStaff } from '@/lib/api-helpers'
 
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'reports:get', maxNormal: 60, maxBot: 5, windowMs: 60_000 })
     if (rl) return rl
 
-    const staffAuth = requireStaff(request)
+    const staffAuth = await requireStaff(request)
     if (staffAuth.error) return staffAuth.error
 
     const reports = getAllReports()
@@ -27,6 +27,8 @@ export async function POST(request: NextRequest) {
   try {
     const rl = applyRateLimit(request, { key: 'reports:post', maxNormal: 8, maxBot: 2, windowMs: 60_000 })
     if (rl) return rl
+
+    await ensureDbReady()
 
     const parsed = await parseJsonBody<{
       targetType?: unknown
@@ -119,13 +121,13 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const staffAuth = requireStaff(request)
+    const staffAuth = await requireStaff(request)
     if (staffAuth.error) return staffAuth.error
 
-    const parsed = await parseJsonBody<{ reportId?: unknown; status?: unknown }>(request)
+    const parsed = await parseJsonBody<{ reportId?: unknown; status?: unknown; resolutionNote?: unknown }>(request)
     if (parsed.error) return parsed.error
 
-    const { reportId, status } = parsed.data
+    const { reportId, status, resolutionNote } = parsed.data
 
     if (
       typeof reportId !== 'string' || !reportId ||
@@ -134,7 +136,12 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Ma’lumotlar noto‘g‘ri yoki yetarli emas' }, { status: 400 })
     }
 
-    const ok = updateReportStatus(reportId, status as 'pending' | 'reviewed' | 'resolved')
+    const ok = updateReportStatus(
+      reportId,
+      status as 'pending' | 'reviewed' | 'resolved',
+      { id: staffAuth.user.id, username: staffAuth.user.username, role: staffAuth.user.role },
+      typeof resolutionNote === 'string' ? resolutionNote : undefined
+    )
     if (!ok) {
       return NextResponse.json({ error: 'Shikoyat topilmadi' }, { status: 404 })
     }

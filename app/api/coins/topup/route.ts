@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
+  ensureDbReady,
   COIN_PACKS,
   COIN_PRICE_UZS,
   createTopUpRequest,
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'coins:topup:get', maxNormal: 60, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
+    await ensureDbReady()
     const { searchParams } = new URL(request.url)
     const promo = searchParams.get('promo')
     const packId = searchParams.get('packId') as CoinPackId | null
@@ -27,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     let transactions: ReturnType<typeof getUserTransactions> = []
     if (extractRequestToken(request)) {
-      const auth = authenticateRequest(request)
+      const auth = await authenticateRequest(request)
       if (!auth.error) {
         transactions = getUserTransactions(auth.user.id)
       }
@@ -50,7 +52,7 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'coins:topup:post', maxNormal: 10, maxBot: 2, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Hamyonni to‘ldirish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Hamyonni to‘ldirish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{

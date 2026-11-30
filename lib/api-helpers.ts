@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_SEC, verifyToken } from '@/lib/auth'
-import { findUserById, type User } from '@/lib/db'
+import { ensureDbReady, findUserById, type User } from '@/lib/db'
 import {
   assessBotRisk,
   checkRateLimitWithBotProtection,
@@ -126,6 +126,7 @@ export function sanitizeUser(user: User) {
     whatsapp: user.whatsapp,
     unlockedOfferIds: user.unlockedOfferIds || [],
     favoriteOfferIds: user.favoriteOfferIds || [],
+    hideExternalContacts: Boolean(user.hideExternalContacts),
     lastClaimDate: user.lastClaimDate,
     createdAt: user.createdAt,
   }
@@ -149,10 +150,11 @@ export async function parseJsonBody<T = Record<string, unknown>>(
   }
 }
 
-export function authenticateRequest(
+export async function authenticateRequest(
   request: NextRequest,
   unauthorizedMessage = 'Sessiya muddati tugagan yoki tizimga kirmagansiz'
-): { user: User; error?: never } | { user?: never; error: NextResponse } {
+): Promise<{ user: User; error?: never } | { user?: never; error: NextResponse }> {
+  await ensureDbReady()
   const token = extractRequestToken(request)
   if (!token) {
     return {
@@ -197,10 +199,10 @@ export function isStaffUser(user: User): boolean {
   return isAdminUser(user) || user.role === 'supporter'
 }
 
-export function requireStaff(
+export async function requireStaff(
   request: NextRequest
-): { user: User; error?: never } | { user?: never; error: NextResponse } {
-  const auth = authenticateRequest(request, 'Admin paneliga kirish uchun tizimga kiring')
+): Promise<{ user: User; error?: never } | { user?: never; error: NextResponse }> {
+  const auth = await authenticateRequest(request, 'Admin paneliga kirish uchun tizimga kiring')
   if (auth.error) return auth
 
   if (!isStaffUser(auth.user)) {
@@ -215,10 +217,10 @@ export function requireStaff(
   return auth
 }
 
-export function requireAdmin(
+export async function requireAdmin(
   request: NextRequest
-): { user: User; error?: never } | { user?: never; error: NextResponse } {
-  const auth = authenticateRequest(request, 'Admin paneliga kirish uchun tizimga kiring')
+): Promise<{ user: User; error?: never } | { user?: never; error: NextResponse }> {
+  const auth = await authenticateRequest(request, 'Admin paneliga kirish uchun tizimga kiring')
   if (auth.error) return auth
 
   if (!isAdminUser(auth.user)) {

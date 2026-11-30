@@ -2,6 +2,7 @@
 const nextConfig = {
   compress: true,
   poweredByHeader: false,
+  serverExternalPackages: ['sql.js', 'better-sqlite3'],
   typescript: {
     ignoreBuildErrors: false,
   },

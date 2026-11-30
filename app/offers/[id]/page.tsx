@@ -2,23 +2,36 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BadgeCheck, MapPin, Star, UnlockKeyhole } from 'lucide-react'
-import { getOfferById } from '@/lib/db'
+import { ensureDbReady, getOfferById } from '@/lib/db'
 
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>
 }): Promise<Metadata> {
+  await ensureDbReady()
   const { id } = await params
-  const offer = getOfferById(decodeURIComponent(id))
+  const cleanId = decodeURIComponent(id)
+  const offer = getOfferById(cleanId)
   if (!offer) {
-    return { title: 'Taklif topilmadi — Swaply' }
+    return { title: 'Taklif topilmadi' }
   }
+  const title = `${offer.canTeach} ↔ ${offer.wantsToLearn} — ${offer.name}`
   return {
-    title: `${offer.canTeach} ↔ ${offer.wantsToLearn} | ${offer.name} — Swaply`,
+    title,
     description: offer.description,
+    alternates: {
+      canonical: `/offers/${encodeURIComponent(offer.id)}`,
+    },
     openGraph: {
-      title: `${offer.canTeach} — ${offer.name} (@${offer.username || 'user'})`,
+      title,
+      description: offer.description,
+      type: 'article',
+      images: offer.avatar ? [offer.avatar] : ['/icon-dark-32x32.png'],
+    },
+    twitter: {
+      card: 'summary',
+      title,
       description: offer.description,
     },
   }
@@ -29,12 +42,32 @@ export default async function OfferDetailPage({
 }: {
   params: Promise<{ id: string }>
 }) {
+  await ensureDbReady()
   const { id } = await params
   const offer = getOfferById(decodeURIComponent(id))
   if (!offer) notFound()
 
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Service',
+    name: `${offer.canTeach} ↔ ${offer.wantsToLearn}`,
+    description: offer.description,
+    category: offer.category,
+    areaServed: offer.location || 'Toshkent',
+    provider: {
+      '@type': 'Person',
+      name: offer.name,
+      url: offer.username ? `${siteUrl}/profile/${encodeURIComponent(offer.username)}` : siteUrl,
+    },
+  }
+
   return (
     <div className="detail-page-shell">
+      <script
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        type="application/ld+json"
+      />
       <div className="detail-card surface-card">
         <Link className="legal-back-link" href="/">
           <ArrowLeft size={14} /> Barcha takliflarga qaytish

@@ -7,7 +7,7 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'coins:spend', maxNormal: 30, maxBot: 4, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Kontaktni ochish uchun profilingizga kiring')
+    const auth = await authenticateRequest(request, 'Kontaktni ochish uchun profilingizga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{ offerId?: unknown; amount?: unknown }>(request)
@@ -28,10 +28,14 @@ export async function POST(request: NextRequest) {
         success: true,
         coins: result.coins,
         alreadyUnlocked: result.alreadyUnlocked,
+        conversationId: result.conversationId,
+        targetUserId: result.targetUserId,
+        targetUsername: result.targetUsername,
+        privacyProtected: result.privacyProtected,
         contact: result.contact,
         message: result.alreadyUnlocked
-          ? 'Kontakt ma’lumotlari yuklandi!'
-          : 'Kontakt muvaffaqiyatli ochildi!',
+          ? 'Shaxsiy chat (lichka) tayyor!'
+          : '1 tanga yechildi va shaxsiy chat (lichka) ochildi!',
       })
     }
 

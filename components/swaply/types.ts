@@ -33,6 +33,15 @@ export type PlatformStats = {
   completedSwaps: number
 }
 
+export type PaginationMeta = {
+  page: number
+  limit: number
+  total: number
+  totalPages: number
+  hasNext: boolean
+  hasPrev: boolean
+}
+
 export type UserRole = 'admin' | 'supporter' | 'user'
 
 export type MemberUser = {
@@ -71,6 +80,7 @@ export type ReportItem = {
   reasonTitle: string
   description: string
   status: 'pending' | 'reviewed' | 'resolved'
+  resolutionNote?: string
   createdAt: string
 }
 

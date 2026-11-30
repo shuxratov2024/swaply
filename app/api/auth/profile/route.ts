@@ -9,7 +9,7 @@ export async function PUT(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'auth:profile', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Token topilmadi')
+    const auth = await authenticateRequest(request, 'Token topilmadi')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{
@@ -24,7 +24,8 @@ export async function PUT(request: NextRequest) {
     }>(request)
     if (parsed.error) return parsed.error
 
-    const { name, username, bio, avatar, gender, phone, telegram, whatsapp } = parsed.data
+    const { name, username, bio, avatar, gender, phone, telegram, whatsapp, hideExternalContacts } =
+      parsed.data as typeof parsed.data & { hideExternalContacts?: unknown }
 
     if (name !== undefined) {
       if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
@@ -89,6 +90,7 @@ export async function PUT(request: NextRequest) {
       ...(typeof phone === 'string' ? { phone: phone.trim().slice(0, 40) } : {}),
       ...(typeof telegram === 'string' ? { telegram: telegram.trim().slice(0, 60) } : {}),
       ...(typeof whatsapp === 'string' ? { whatsapp: whatsapp.trim().slice(0, 40) } : {}),
+      ...(typeof hideExternalContacts === 'boolean' ? { hideExternalContacts } : {}),
     })
 
     if (!updated) {

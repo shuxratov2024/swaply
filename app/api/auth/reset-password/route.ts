@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { findUserByEmail, updateUserPassword, verifyOtpChallenge } from '@/lib/db'
+import { ensureDbReady, findUserByEmail, updateUserPassword, verifyOtpChallenge } from '@/lib/db'
 import { applyRateLimit, parseJsonBody } from '@/lib/api-helpers'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -14,6 +14,8 @@ export async function POST(request: NextRequest) {
       windowMs: 60_000,
     })
     if (rl) return rl
+
+    await ensureDbReady()
 
     const parsed = await parseJsonBody<{
       email?: unknown

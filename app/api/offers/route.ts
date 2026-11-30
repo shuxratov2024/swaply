@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
-  getAllOffers,
+  ensureDbReady,
+  getOffersPaginated,
   createOffer,
   updateOffer,
   deleteOffer,
@@ -19,18 +20,29 @@ import {
 
 const VALID_LANGUAGES = new Set(['UZ', 'RU', 'EN'])
 const VALID_GENDERS = new Set(['male', 'female', 'other'])
+const VALID_SORTS = new Set(['newest', 'rating', 'verified'])
 
 export async function GET(request: NextRequest) {
   try {
     const rl = applyRateLimit(request, { key: 'offers:get', maxNormal: 100, maxBot: 15, windowMs: 60_000 })
     if (rl) return rl
 
+    await ensureDbReady()
+
     const { searchParams } = new URL(request.url)
-    const category = searchParams.get('category')
-    const search = searchParams.get('search')?.toLowerCase().trim()
+    const category = searchParams.get('category') || undefined
+    const search = searchParams.get('search')?.trim() || undefined
     const userIdParam = searchParams.get('userId')
-    const gender = searchParams.get('gender')
-    const location = searchParams.get('location')
+    const gender = searchParams.get('gender') || undefined
+    const location = searchParams.get('location') || undefined
+    const sortParam = searchParams.get('sort') || 'newest'
+    const onlyMine = searchParams.get('onlyMine') === '1'
+    const onlyFavorites = searchParams.get('favorites') === '1'
+
+    const pageParam = searchParams.get('page')
+    const limitParam = searchParams.get('limit')
+    const page = pageParam ? Math.max(1, parseInt(pageParam, 10) || 1) : 1
+    const limit = limitParam ? Math.max(1, Math.min(50, parseInt(limitParam, 10) || 9)) : pageParam ? 9 : 50
 
     let viewerUser = null
     const token = extractRequestToken(request)
@@ -42,26 +54,43 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    let offers = getAllOffers(gender || undefined, location || undefined, category || undefined, viewerUser?.id)
+    const parsedUserId = userIdParam ? parseInt(userIdParam, 10) : NaN
+    const filterUserId = onlyMine && viewerUser
+      ? viewerUser.id
+      : !isNaN(parsedUserId)
+        ? parsedUserId
+        : undefined
 
-    if (userIdParam) {
-      const parsedUserId = parseInt(userIdParam, 10)
-      if (!isNaN(parsedUserId)) {
-        offers = offers.filter((o) => o.userId === parsedUserId)
-      }
-    }
+    const sort = (VALID_SORTS.has(sortParam) ? sortParam : 'newest') as 'newest' | 'rating' | 'verified'
 
-    if (search) {
-      offers = offers.filter((o) => {
-        const text = `${o.name} ${o.username || ''} ${o.canTeach} ${o.wantsToLearn} ${o.category} ${o.description} ${o.location || ''}`.toLowerCase()
-        return text.includes(search)
-      })
-    }
-
-    return NextResponse.json({
-      offers: offers.map((offer) => sanitizeOfferForViewer(offer, viewerUser)),
-      stats: getPlatformPublicStats(),
+    const result = getOffersPaginated({
+      page,
+      limit,
+      category,
+      gender,
+      location,
+      search,
+      userId: filterUserId,
+      viewerUserId: viewerUser?.id,
+      favoriteOfferIds: onlyFavorites && viewerUser ? viewerUser.favoriteOfferIds || [] : undefined,
+      sort,
     })
+
+    const isPublicRequest = !viewerUser && !onlyMine && !onlyFavorites
+    return NextResponse.json(
+      {
+        offers: result.offers.map((offer) => sanitizeOfferForViewer(offer, viewerUser)),
+        pagination: result.pagination,
+        stats: getPlatformPublicStats(),
+      },
+      {
+        headers: {
+          'Cache-Control': isPublicRequest
+            ? 'public, s-maxage=15, stale-while-revalidate=30'
+            : 'private, no-store',
+        },
+      }
+    )
   } catch (error) {
     console.error('Offers GET error:', error)
     return NextResponse.json({ error: 'Serverda xatolik yuz berdi' }, { status: 500 })
@@ -73,7 +102,7 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'offers:post', maxNormal: 12, maxBot: 2, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(
+    const auth = await authenticateRequest(
       request,
       'Taklif qo‘shishingiz uchun ro‘yxatdan o‘ting yoki o‘z hisobingizga kiring'
     )
@@ -181,7 +210,7 @@ export async function PATCH(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'offers:patch', maxNormal: 25, maxBot: 4, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Taklifni tahrirlash uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Taklifni tahrirlash uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{
@@ -264,7 +293,7 @@ export async function DELETE(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'offers:delete', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(
+    const auth = await authenticateRequest(
       request,
       'Taklifni o‘chirish uchun tizimga kirishingiz kerak'
     )

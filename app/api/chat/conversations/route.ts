@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'chat:conv:get', maxNormal: 90, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Chatlarni ko‘rish uchun avval tizimga kiring')
+    const auth = await authenticateRequest(request, 'Chatlarni ko‘rish uchun avval tizimga kiring')
     if (auth.error) return auth.error
 
     const summary = getUserConversationsSummary(auth.user.id)
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'chat:conv:post', maxNormal: 25, maxBot: 3, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Shaxsiy chat ochish uchun avval tizimga kiring')
+    const auth = await authenticateRequest(request, 'Shaxsiy chat ochish uchun avval tizimga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{ targetUserId?: unknown; targetUsername?: unknown }>(request)

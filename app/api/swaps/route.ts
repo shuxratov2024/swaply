@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'swaps:get', maxNormal: 60, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Almashuvlarni ko‘rish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Almashuvlarni ko‘rish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const data = getUserSwaps(auth.user.id, auth.user.username)
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'swaps:post', maxNormal: 20, maxBot: 3, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Almashuv taklifi yuborish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Almashuv taklifi yuborish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{
@@ -91,7 +91,7 @@ export async function PATCH(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'swaps:patch', maxNormal: 30, maxBot: 5, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Almashuv holatini o‘zgartirish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Almashuv holatini o‘zgartirish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{ swapId?: unknown; status?: unknown }>(request)

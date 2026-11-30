@@ -5,26 +5,23 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownLeft,
   ArrowUp,
   ArrowUpRight,
-  BadgeCheck,
   Check,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Flag,
   Heart,
   LogIn,
   Mail,
-  MapPin,
+  Megaphone,
   MessageSquare,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Sparkles,
-  Star,
   Tag,
   UserPlus,
-  Users,
 } from 'lucide-react'
 import { Hero } from './hero'
 import { SkillCard } from './skill-card'
@@ -39,6 +36,7 @@ import {
   type Gender,
   type AppNotification,
   type PlatformStats,
+  type PaginationMeta,
 } from './types'
 import { CATEGORIES as CATEGORIES_LIB } from '@/lib/categories'
 
@@ -55,136 +53,44 @@ const ConfirmActionModal = dynamic(() => import('./swaply-modals').then((m) => m
 const SwapProposalModal = dynamic(() => import('./swaply-modals').then((m) => m.SwapProposalModal), { ssr: false })
 const MySwapsModal = dynamic(() => import('./swaply-modals').then((m) => m.MySwapsModal), { ssr: false })
 
-const initialOffers: Offer[] = [
-  {
-    id: 'offer-1',
-    name: 'Malika Saidova',
-    username: 'malika_design',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '4.9',
-    verified: true,
-    canTeach: 'UI/UX dizayn',
-    wantsToLearn: 'Ingliz tili',
-    category: 'UI/UX & 3D',
-    description: '3 yillik tajribam bor. Figma’da portfolio va real loyiha ustida birga ishlaymiz.',
-    location: 'Toshkent, Chilonzor',
-    gender: 'female',
-    contact: '@malika_design',
-    telegram: '@malika_design',
-    phone: '+998 90 111 22 33',
-  },
-  {
-    id: 'offer-2',
-    name: 'Azizbek Rahimov',
-    username: 'aziz_codes',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '5.0',
-    verified: true,
-    canTeach: 'React & Next.js',
-    wantsToLearn: 'Video montaj',
-    category: 'IT & Dasturlash',
-    description: 'Frontend’da ishga kirishga tayyorlayman. Siz bilan amaliy loyiha qurishga tayyorman.',
-    location: 'Toshkent, Yunusobod',
-    gender: 'male',
-    contact: '@aziz_codes',
-    telegram: '@aziz_codes',
-    whatsapp: '+998 93 456 78 90',
-  },
-  {
-    id: 'offer-3',
-    name: 'Sofia Petrova',
-    username: 'sofia_speaks',
-    avatar: 'https://images.unsplash.com/photo-1531123897727-8f129e1688ce?auto=format&fit=crop&w=160&q=85',
-    language: 'RU',
-    rating: '4.8',
-    canTeach: 'IELTS speaking',
-    wantsToLearn: '3D Blender',
-    category: 'Ingliz tili / IELTS',
-    description: 'IELTS 8.0 sohibasi. Speaking klub va talaffuz mashg‘ulotlarini olib boraman.',
-    location: 'Samarqand',
-    gender: 'female',
-    contact: '@sofia_speaks',
-    telegram: '@sofia_speaks',
-    phone: '+998 97 888 77 66',
-  },
-  {
-    id: 'offer-4',
-    name: 'Javohir Ergashev',
-    username: 'javohir_frames',
-    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '4.9',
-    verified: true,
-    canTeach: 'Mobilografiya',
-    wantsToLearn: 'Python asoslari',
-    category: 'Mobilografiya',
-    description: 'Telefon bilan cinematic video olish sirlarini ochaman. Ko‘chada amaliy suratga olamiz.',
-    location: 'Toshkent, Mirzo Ulug‘bek',
-    gender: 'male',
-    contact: '@javohir_frames',
-    telegram: '@javohir_frames',
-    phone: '+998 94 333 44 55',
-  },
-  {
-    id: 'offer-5',
-    name: 'Nargiza Usmonova',
-    username: 'nargiza_creates',
-    avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=160&q=85',
-    language: 'UZ',
-    rating: '5.0',
-    verified: true,
-    canTeach: 'Grafik dizayn',
-    wantsToLearn: 'SMM strategiya',
-    category: 'UI/UX & 3D',
-    description: 'Brending va vizual tizimlarni noldan yaratishni o‘rgataman. Birga moodboard qilamiz.',
-    location: 'Farg‘ona',
-    gender: 'female',
-    contact: '@nargiza_creates',
-    telegram: '@nargiza_creates',
-    whatsapp: '+998 90 999 00 11',
-  },
-  {
-    id: 'offer-6',
-    name: 'Timur Aliyev',
-    username: 'timur_talks',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=160&q=85',
-    language: 'EN',
-    rating: '4.7',
-    canTeach: 'Rus tili',
-    wantsToLearn: 'Git & GitHub',
-    category: 'IT & Dasturlash',
-    description: 'Native rus tilida so‘zlashuvchiman. Haftada ikki marta erkin muloqot qilamiz.',
-    location: 'Toshkent, Mirobod',
-    gender: 'male',
-    contact: '@timur_talks',
-    telegram: '@timur_talks',
-    phone: '+998 91 222 33 44',
-  },
-]
+const CLIENT_OFFERS_PAGE_SIZE = 9
 
 export function SwaplyApp({
   initialOffers: ssrOffers,
   initialMembers: ssrMembers,
   initialStats: ssrStats,
+  initialPagination: ssrPagination,
+  announcement,
 }: {
   initialOffers?: Offer[]
   initialMembers?: MemberUser[]
   initialStats?: PlatformStats
+  initialPagination?: PaginationMeta
+  announcement?: string
 } = {}) {
   const router = useRouter()
   const { totalUnread, onlineCount, subscribeNotifications } = useSocket()
   const [locale, setLocale] = useState<Locale>('UZ')
-  const [offers, setOffers] = useState<Offer[]>(ssrOffers && ssrOffers.length > 0 ? ssrOffers : initialOffers)
+  const [offers, setOffers] = useState<Offer[]>(ssrOffers || [])
   const [members, setMembers] = useState<MemberUser[]>(ssrMembers || [])
   const [platformStats, setPlatformStats] = useState<PlatformStats>(
     ssrStats || {
       totalMembers: ssrMembers?.length || 0,
-      activeOffers: ssrOffers?.length || initialOffers.length,
+      activeOffers: ssrOffers?.length || 0,
       completedSwaps: 0,
     }
   )
+  const [offersPagination, setOffersPagination] = useState<PaginationMeta>(
+    ssrPagination || {
+      page: 1,
+      limit: CLIENT_OFFERS_PAGE_SIZE,
+      total: ssrOffers?.length || 0,
+      totalPages: 1,
+      hasNext: false,
+      hasPrev: false,
+    }
+  )
+  const [offersPage, setOffersPage] = useState(1)
   const [coins, setCoins] = useState(0)
   const [claimed, setClaimed] = useState(false)
   const [revealedContacts, setRevealedContacts] = useState<string[]>([])
@@ -194,11 +100,11 @@ export function SwaplyApp({
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all')
   const [locationFilter, setLocationFilter] = useState<string>('all')
   const [sortBy, setSortBy] = useState<'newest' | 'rating' | 'verified'>('newest')
-  const [visibleLimit, setVisibleLimit] = useState(9)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [showScrollTop, setShowScrollTop] = useState(false)
-  const [viewMode, setViewMode] = useState<'offers' | 'members' | 'favorites'>('offers')
+  const [viewMode, setViewMode] = useState<'offers' | 'favorites'>('offers')
   const [search, setSearch] = useState('')
+  const hasHydratedRef = useRef(false)
   const [modal, setModal] = useState<
     | 'auth'
     | 'offer'
@@ -224,6 +130,7 @@ export function SwaplyApp({
 
   const [selectedMember, setSelectedMember] = useState<MemberUser | null>(null)
   const [selectedOfferForUnlock, setSelectedOfferForUnlock] = useState<Offer | null>(null)
+  const [unlockedConversationId, setUnlockedConversationId] = useState<string | null>(null)
   const [reportTargetOffer, setReportTargetOffer] = useState<Offer | null>(null)
   const [reportTargetMember, setReportTargetMember] = useState<MemberUser | null>(null)
 
@@ -262,21 +169,55 @@ export function SwaplyApp({
     }
   }
 
-  async function fetchData(showFeedback = false) {
+  function resolveCanonicalCategory(catLabel: string): string {
+    const selectedCategoryIndex = CATEGORIES_LIB.findIndex(
+      (c) =>
+        c.id === catLabel ||
+        c.name === catLabel ||
+        c.uz === catLabel ||
+        c.ru === catLabel ||
+        c.en === catLabel
+    )
+    if (selectedCategoryIndex > 0) {
+      return CATEGORIES_LIB[selectedCategoryIndex - 1]?.uz || catLabel
+    }
+    const allLabels = new Set([copy.UZ.all, copy.RU.all, copy.EN.all, 'all'])
+    if (allLabels.has(catLabel)) return 'all'
+    return catLabel
+  }
+
+  async function fetchData(showFeedback = false, targetPage = offersPage, signal?: AbortSignal) {
     if (showFeedback) setIsRefreshing(true)
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('swaply_token') : null
+      const params = new URLSearchParams()
+      params.set('page', String(targetPage))
+      params.set('limit', String(CLIENT_OFFERS_PAGE_SIZE))
+      params.set('sort', sortBy)
+
+      const canonCategory = resolveCanonicalCategory(activeCategory)
+      if (canonCategory !== 'all' && viewMode !== 'favorites') params.set('category', canonCategory)
+      if (genderFilter !== 'all') params.set('gender', genderFilter)
+      if (locationFilter !== 'all') params.set('location', locationFilter)
+      if (search.trim()) params.set('search', search.trim())
+      if (filterOnlyMine && token) params.set('onlyMine', '1')
+      if (viewMode === 'favorites' && token) params.set('favorites', '1')
+
       const [offersRes, usersRes] = await Promise.all([
-        fetch('/api/offers', {
+        fetch(`/api/offers?${params.toString()}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
+          signal,
         }),
-        fetch('/api/users'),
+        fetch('/api/users', { signal }),
       ])
 
       if (offersRes.ok) {
         const offersData = await offersRes.json()
-        if (Array.isArray(offersData.offers) && offersData.offers.length > 0) {
+        if (Array.isArray(offersData.offers)) {
           setOffers(offersData.offers)
+        }
+        if (offersData.pagination) {
+          setOffersPagination(offersData.pagination)
         }
         if (offersData.stats) {
           setPlatformStats(offersData.stats)
@@ -291,11 +232,28 @@ export function SwaplyApp({
       }
       if (showFeedback) showToast('Ma’lumotlar yangilandi')
     } catch (err) {
-      console.warn('Data fetch error, using local fallback:', err)
+      if ((err as Error)?.name !== 'AbortError') {
+        console.warn('Data fetch error, using local fallback:', err)
+      }
     } finally {
       if (showFeedback) setIsRefreshing(false)
     }
   }
+
+  useEffect(() => {
+    if (!hasHydratedRef.current) {
+      hasHydratedRef.current = true
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      fetchData(false, offersPage, controller.signal)
+    }, search.trim() ? 220 : 20)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [offersPage, activeCategory, genderFilter, locationFilter, sortBy, search, filterOnlyMine, viewMode])
 
   async function fetchNotificationsAndSwaps() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('swaply_token') : null
@@ -569,81 +527,19 @@ export function SwaplyApp({
     return Array.from(set).slice(0, 6)
   }, [offers])
 
-  const visibleOffers = useMemo(() => {
-    const normalizedQuery = search.trim().toLocaleLowerCase()
-
-    let list = offers
-
-    if (viewMode === 'favorites') {
-      list = list.filter((o) => favorites.includes(o.id))
-    }
-
-    const filtered = list.filter((offer) => {
-      if (filterOnlyMine && authUser) {
-        if (offer.userId !== authUser.id) return false
-      }
-
-      if (genderFilter !== 'all') {
-        if (offer.gender !== genderFilter) return false
-      }
-
-      if (locationFilter !== 'all') {
-        if (!offer.location?.toLowerCase().includes(locationFilter.toLowerCase())) return false
-      }
-
-      const selectedCategoryIndex = CATEGORIES_LIB.findIndex(
-      (c) => c.id === activeCategory || c.name === activeCategory || c.uz === activeCategory || c.ru === activeCategory || c.en === activeCategory
-    )
-    const matchesCategory =
-        viewMode === 'favorites' ||
-        selectedCategoryIndex <= 0 ||
-        CATEGORIES_LIB[selectedCategoryIndex - 1]?.uz === offer.category ||
-        CATEGORIES_LIB[selectedCategoryIndex - 1]?.ru === offer.category ||
-        CATEGORIES_LIB[selectedCategoryIndex - 1]?.en === offer.category ||
-        offer.category === activeCategory
-
-      const searchable =
-        `${offer.name} @${offer.username || ''} ${offer.canTeach} ${offer.wantsToLearn} ${offer.category} ${offer.description} ${offer.location || ''}`.toLocaleLowerCase()
-      return matchesCategory && (!normalizedQuery || searchable.includes(normalizedQuery))
-    })
-
-    if (sortBy === 'rating') {
-      return [...filtered].sort((a, b) => parseFloat(b.rating || '0') - parseFloat(a.rating || '0'))
-    }
-    if (sortBy === 'verified') {
-      return [...filtered].sort((a, b) => Number(Boolean(b.verified)) - Number(Boolean(a.verified)))
-    }
-    return filtered
-  }, [activeCategory, categories, offers, search, filterOnlyMine, genderFilter, locationFilter, sortBy, authUser, viewMode, favorites])
-
   const displayedOffers = useMemo(() => {
-    if (search.trim() || filterOnlyMine || viewMode === 'favorites') {
-      return visibleOffers
+    if (viewMode === 'favorites' && !isLoggedIn) {
+      return offers.filter((o) => favorites.includes(o.id))
     }
-    return visibleOffers.slice(0, visibleLimit)
-  }, [visibleOffers, visibleLimit, search, filterOnlyMine, viewMode])
+    return offers
+  }, [offers, viewMode, isLoggedIn, favorites])
 
-  const visibleMembers = useMemo(() => {
-    const q = search.trim().toLowerCase().replace(/^@/, '')
-
-    let list = members
-
-    if (genderFilter !== 'all') {
-      list = list.filter((m) => m.gender === genderFilter)
-    }
-
-    if (!q) return list
-
-    return list.filter((m) => {
-      const nameMatch = m.name.toLowerCase().includes(q)
-      const usernameMatch = m.username.toLowerCase().includes(q)
-      const bioMatch = m.bio.toLowerCase().includes(q)
-      const locMatch = m.location?.toLowerCase().includes(q)
-      const teachMatch = m.skillsTeach?.some((s) => s.toLowerCase().includes(q))
-      const learnMatch = m.skillsLearn?.some((s) => s.toLowerCase().includes(q))
-      return nameMatch || usernameMatch || bioMatch || locMatch || teachMatch || learnMatch
-    })
-  }, [members, search, genderFilter])
+  function changeOffersPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(offersPagination.totalPages, nextPage))
+    setOffersPage(clamped)
+    const el = document.getElementById('offers')
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   function showToast(message: string) {
     if (toastTimerRef.current) {
@@ -858,16 +754,17 @@ export function SwaplyApp({
     }
 
     if (revealedContacts.includes(offer.id)) {
-      showToast('Kontakt allaqachon ochilgan')
+      handleStartChat(offer.userId, offer.username)
       return
     }
 
     // Tasdiqlash dialogini ochish:
+    setUnlockedConversationId(null)
     setSelectedOfferForUnlock(offer)
     setModal('confirmUnlock')
   }
 
-  // Tasdiqlash modalida "Ha, ochilsin (-1 tanga)" bosilganda:
+  // Tasdiqlash modalida "Lichkani ochish (-1 tanga)" bosilganda:
   async function handleConfirmUnlock() {
     if (!selectedOfferForUnlock) return
 
@@ -902,6 +799,8 @@ export function SwaplyApp({
               item.id === selectedOfferForUnlock.id
                 ? {
                     ...item,
+                    ...(data.targetUserId ? { userId: data.targetUserId } : {}),
+                    ...(data.targetUsername ? { username: data.targetUsername } : {}),
                     contact: data.contact.contact || item.contact,
                     phone: data.contact.phone,
                     telegram: data.contact.telegram,
@@ -912,12 +811,20 @@ export function SwaplyApp({
           )
         }
 
+        if (typeof data.conversationId === 'string' && data.conversationId) {
+          setUnlockedConversationId(data.conversationId)
+        }
+
         setRevealedContacts((prev) =>
           prev.includes(selectedOfferForUnlock.id) ? prev : [...prev, selectedOfferForUnlock.id]
         )
-        showToast(`${selectedOfferForUnlock.name} kontakt ma’lumotlari ochildi!`)
+        showToast(
+          data.conversationId
+            ? `${selectedOfferForUnlock.name} bilan 2 kishilik maxfiy Direct ochildi!`
+            : `${selectedOfferForUnlock.name} kontakt ma’lumotlari ochildi!`
+        )
 
-        // 15 soniyalik xavfsizlik eslatmasini ochish!
+        // Xavfsizlik eslatmasi + Directga tezkor o'tish modalini ochish:
         setModal('securityNotice')
       } else {
         showToast(data.error || 'Tangalar yetarli emas!')
@@ -1036,6 +943,7 @@ export function SwaplyApp({
     bio: string
     avatar: string
     gender?: Gender
+    hideExternalContacts?: boolean
   }) {
     const token = localStorage.getItem('swaply_token')
     if (!token) return
@@ -1137,6 +1045,13 @@ export function SwaplyApp({
       <div className="ambient-orb ambient-orb-right" />
 
       <div className="page-wrap">
+        {announcement && (
+          <div className="platform-announcement surface-card" role="status">
+            <Megaphone size={14} />
+            <span>{announcement}</span>
+          </div>
+        )}
+
         <Topbar
           avatar={profile.avatar}
           claimed={claimed}
@@ -1170,9 +1085,15 @@ export function SwaplyApp({
           coinsClaimed={isLoggedIn && claimed}
           locale={locale}
           onAdd={handleAddOfferClick}
-          onCategoryChange={setActiveCategory}
+          onCategoryChange={(cat) => {
+            setActiveCategory(cat)
+            setOffersPage(1)
+          }}
           onClaim={handleClaimDailyCoin}
-          onSearchChange={setSearch}
+          onSearchChange={(val) => {
+            setSearch(val)
+            setOffersPage(1)
+          }}
           platformStats={platformStats}
           search={search}
         />
@@ -1202,71 +1123,78 @@ export function SwaplyApp({
           </section>
         )}
 
-        <section aria-labelledby="main-view-heading" className="offers-section" id="offers">
-          <div className="platform-nav-tabs">
-            <button
-              className={`platform-tab-btn ${viewMode === 'offers' ? 'tab-btn-active' : ''}`}
-              onClick={() => {
-                setViewMode('offers')
-                setFilterOnlyMine(false)
-              }}
-              type="button"
-            >
-              <Tag size={14} />
-              <span>Barcha takliflar ({offers.length})</span>
-            </button>
-
-            <button
-              className={`platform-tab-btn ${viewMode === 'members' ? 'tab-btn-active' : ''}`}
-              onClick={() => setViewMode('members')}
-              type="button"
-            >
-              <Users size={14} />
-              <span>A‘zolarni qidirish ({members.length})</span>
-            </button>
-
-            <button
-              className={`platform-tab-btn ${viewMode === 'favorites' ? 'tab-btn-active' : ''}`}
-              onClick={() => setViewMode('favorites')}
-              type="button"
-            >
-              <Heart fill={favorites.length > 0 ? 'currentColor' : 'none'} size={14} />
-              <span>Sevimlilar ({favorites.length})</span>
-            </button>
-          </div>
-
-          <div className="gender-filter-bar">
-            <span className="gender-filter-label">Filtr:</span>
-            <div className="gender-filter-pills">
+        <section aria-labelledby="offers-heading" className="offers-section" id="offers">
+          <div className="offers-control-panel surface-card">
+            <div className="platform-nav-tabs">
               <button
-                className={`gender-pill ${genderFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setGenderFilter('all')}
+                className={`platform-tab-btn ${viewMode === 'offers' ? 'tab-btn-active' : ''}`}
+                onClick={() => {
+                  setViewMode('offers')
+                  setFilterOnlyMine(false)
+                  setOffersPage(1)
+                }}
                 type="button"
               >
-                Barchasi
+                <Tag size={14} />
+                <span>Barcha takliflar ({platformStats.activeOffers || offersPagination.total})</span>
               </button>
+
               <button
-                className={`gender-pill ${genderFilter === 'male' ? 'active' : ''}`}
-                onClick={() => setGenderFilter('male')}
+                className={`platform-tab-btn ${viewMode === 'favorites' ? 'tab-btn-active' : ''}`}
+                onClick={() => {
+                  setViewMode('favorites')
+                  setOffersPage(1)
+                }}
                 type="button"
               >
-                Erkaklar
-              </button>
-              <button
-                className={`gender-pill ${genderFilter === 'female' ? 'active' : ''}`}
-                onClick={() => setGenderFilter('female')}
-                type="button"
-              >
-                Ayollar
+                <Heart fill={favorites.length > 0 ? 'currentColor' : 'none'} size={14} />
+                <span>Sevimlilar ({favorites.length})</span>
               </button>
             </div>
 
-            {viewMode !== 'members' && (
+            <div className="gender-filter-bar">
+              <span className="gender-filter-label">Filtr:</span>
+              <div className="gender-filter-pills">
+                <button
+                  className={`gender-pill ${genderFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => {
+                    setGenderFilter('all')
+                    setOffersPage(1)
+                  }}
+                  type="button"
+                >
+                  Barchasi
+                </button>
+                <button
+                  className={`gender-pill ${genderFilter === 'male' ? 'active' : ''}`}
+                  onClick={() => {
+                    setGenderFilter('male')
+                    setOffersPage(1)
+                  }}
+                  type="button"
+                >
+                  Erkaklar
+                </button>
+                <button
+                  className={`gender-pill ${genderFilter === 'female' ? 'active' : ''}`}
+                  onClick={() => {
+                    setGenderFilter('female')
+                    setOffersPage(1)
+                  }}
+                  type="button"
+                >
+                  Ayollar
+                </button>
+              </div>
+
               <div className="extra-filter-controls">
                 <select
                   aria-label="Joylashuv bo‘yicha filtr"
                   className="filter-select-pill"
-                  onChange={(e) => setLocationFilter(e.target.value)}
+                  onChange={(e) => {
+                    setLocationFilter(e.target.value)
+                    setOffersPage(1)
+                  }}
                   value={locationFilter}
                 >
                   <option value="all">Barcha hududlar</option>
@@ -1280,7 +1208,10 @@ export function SwaplyApp({
                 <select
                   aria-label="Saralash"
                   className="filter-select-pill"
-                  onChange={(e) => setSortBy(e.target.value as 'newest' | 'rating' | 'verified')}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as 'newest' | 'rating' | 'verified')
+                    setOffersPage(1)
+                  }}
                   value={sortBy}
                 >
                   <option value="newest">Eng yangilar</option>
@@ -1288,27 +1219,18 @@ export function SwaplyApp({
                   <option value="verified">Tasdiqlanganlar</option>
                 </select>
               </div>
-            )}
+            </div>
           </div>
 
           <div className="section-heading-row">
             <div>
               <div className="section-kicker">
-                <span />{' '}
-                {viewMode === 'members'
-                  ? 'HAMJAMIYAT A‘ZOLARI'
-                  : viewMode === 'favorites'
-                  ? 'SAQLANGAN TAKLIFLAR'
-                  : 'SWAPLY HAMJAMIYATI'}
+                <span /> {viewMode === 'favorites' ? 'SAQLANGAN TAKLIFLAR' : 'SWAPLY HAMJAMIYATI'}
               </div>
               <h2 id="offers-heading">
-                {viewMode === 'members'
-                  ? 'Foydalanuvchilar qidiruv platformasi'
-                  : viewMode === 'favorites'
-                  ? 'Saqlangan takliflaringiz'
-                  : text.listings}
+                {viewMode === 'favorites' ? 'Saqlangan takliflaringiz' : text.listings}
                 <span className="offer-count tabular-nums">
-                  {String(viewMode === 'members' ? visibleMembers.length : visibleOffers.length).padStart(2, '0')}
+                  {String(offersPagination.total).padStart(2, '0')}
                 </span>
               </h2>
             </div>
@@ -1317,7 +1239,10 @@ export function SwaplyApp({
                 <button
                   aria-pressed={filterOnlyMine}
                   className={`my-offers-toggle ${filterOnlyMine ? 'my-offers-toggle-active' : ''}`}
-                  onClick={() => setFilterOnlyMine(!filterOnlyMine)}
+                  onClick={() => {
+                    setFilterOnlyMine(!filterOnlyMine)
+                    setOffersPage(1)
+                  }}
                   type="button"
                 >
                   <Tag size={13} />
@@ -1349,168 +1274,110 @@ export function SwaplyApp({
             </div>
           </div>
 
-          {viewMode === 'members' ? (
-            <>
-              <div className="members-grid">
-                {visibleMembers.map((member) => (
-                  <article className="member-card surface-card" key={member.id || member.username}>
-                    <div className="member-card-header">
-                      <img
-                        alt={`${member.name} rasmi`}
-                        className="member-card-avatar"
-                        onError={(e) => {
-                          e.currentTarget.src = '/placeholder-user.jpg'
-                        }}
-                        src={member.avatar || '/placeholder-user.jpg'}
-                      />
-                      <div className="member-card-meta">
-                        <div className="member-name-row">
-                          <h4>{member.name}</h4>
-                          {member.verified && <BadgeCheck className="verified-icon" size={14} />}
-                        </div>
-                        <div className="member-username-row">@{member.username}</div>
-                        <div className="member-loc-row">
-                          <MapPin size={11} /> {member.location || 'Toshkent'}
-                        </div>
-                      </div>
-                      <div className="member-card-actions-top">
+          <div className="offers-grid">
+            {displayedOffers.map((offer) => (
+              <SkillCard
+                isBookmarked={favorites.includes(offer.id)}
+                isOwner={Boolean(authUser && offer.userId === authUser.id)}
+                key={offer.id}
+                locale={locale}
+                offer={offer}
+                onDelete={handleDeleteOffer}
+                onEdit={handleEditOfferClick}
+                onProposeSwap={handleOpenSwapProposal}
+                onReport={(o) => handleOpenReport(o, undefined)}
+                onShare={handleShareOffer}
+                onStartChat={(o) => handleStartChat(o.userId, o.username)}
+                onToggleBookmark={toggleBookmark}
+                onTogglePause={handleTogglePauseOffer}
+                onUnlock={handleUnlockContactClick}
+                onViewAuthorProfile={openPublicProfile}
+                revealed={revealedContacts.includes(offer.id)}
+              />
+            ))}
+          </div>
+
+          {offersPagination.totalPages > 1 && (
+            <nav aria-label="Takliflar sahifalash" className="pagination-bar">
+              <button
+                className="pagination-btn"
+                disabled={!offersPagination.hasPrev}
+                onClick={() => changeOffersPage(offersPagination.page - 1)}
+                type="button"
+              >
+                <ChevronLeft size={15} /> Oldingi
+              </button>
+
+              <div className="pagination-pages">
+                {Array.from({ length: offersPagination.totalPages }, (_, i) => i + 1)
+                  .filter(
+                    (p) =>
+                      p === 1 ||
+                      p === offersPagination.totalPages ||
+                      Math.abs(p - offersPagination.page) <= 1
+                  )
+                  .map((pageNum, idx, arr) => {
+                    const prev = arr[idx - 1]
+                    const showEllipsis = prev && pageNum - prev > 1
+                    return (
+                      <span className="pagination-page-group" key={pageNum}>
+                        {showEllipsis && <span className="pagination-ellipsis">…</span>}
                         <button
-                          className="member-report-btn"
-                          onClick={() => handleOpenReport(undefined, member)}
-                          title="Foydalanuvchi ustidan shikoyat qilish"
+                          aria-current={pageNum === offersPagination.page ? 'page' : undefined}
+                          className={`pagination-num ${pageNum === offersPagination.page ? 'active' : ''}`}
+                          onClick={() => changeOffersPage(pageNum)}
                           type="button"
                         >
-                          <Flag size={12} />
+                          {pageNum}
                         </button>
-                        <span className="rating tabular-nums">
-                          <Star fill="currentColor" size={11} /> {member.rating || '5.0'}
-                          {typeof member.reviewsCount === 'number' && member.reviewsCount > 0 && (
-                            <small style={{ opacity: 0.7 }}>({member.reviewsCount})</small>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="member-card-bio">
-                      {member.bio || 'Hozircha foydalanuvchi o‘zi haqida izoh qoldirmagan.'}
-                    </p>
-
-                    <div className="member-skills-section">
-                      {member.skillsTeach && member.skillsTeach.length > 0 && (
-                        <div className="member-skill-row">
-                          <span className="member-skill-label teach">
-                            <ArrowUpRight size={11} /> O‘rgatadi:
-                          </span>
-                          <span className="member-skill-text">{member.skillsTeach[0]}</span>
-                        </div>
-                      )}
-                      {member.skillsLearn && member.skillsLearn.length > 0 && (
-                        <div className="member-skill-row">
-                          <span className="member-skill-label learn">
-                            <ArrowDownLeft size={11} /> O‘rganadi:
-                          </span>
-                          <span className="member-skill-text">{member.skillsLearn[0]}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="member-card-footer">
-                      <span className="member-offers-count">
-                        <Tag size={11} /> {member.offersCount || 0} ta taklif
                       </span>
-                      <button
-                        className="button button-contact"
-                        onClick={() => openPublicProfile(member)}
-                        type="button"
-                      >
-                        Profilni ko‘rish <ArrowUpRight size={12} />
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                    )
+                  })}
               </div>
 
-              {visibleMembers.length === 0 && (
-                <div className="empty-state">
-                  <Search aria-hidden="true" size={22} />
-                  <p>«{search}» bo‘yicha hech qanday a‘zo topilmadi.</p>
-                  <button onClick={() => setSearch('')} type="button">
-                    Qidiruvni tozalash <ArrowUpRight aria-hidden="true" size={14} />
-                  </button>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="offers-grid">
-                {displayedOffers.map((offer) => (
-                  <SkillCard
-                    isBookmarked={favorites.includes(offer.id)}
-                    isOwner={Boolean(authUser && offer.userId === authUser.id)}
-                    key={offer.id}
-                    locale={locale}
-                    offer={offer}
-                    onDelete={handleDeleteOffer}
-                    onEdit={handleEditOfferClick}
-                    onProposeSwap={handleOpenSwapProposal}
-                    onReport={(o) => handleOpenReport(o, undefined)}
-                    onShare={handleShareOffer}
-                    onStartChat={(o) => handleStartChat(o.userId, o.username)}
-                    onToggleBookmark={toggleBookmark}
-                    onTogglePause={handleTogglePauseOffer}
-                    onUnlock={handleUnlockContactClick}
-                    onViewAuthorProfile={openPublicProfile}
-                    revealed={revealedContacts.includes(offer.id)}
-                  />
-                ))}
-              </div>
+              <button
+                className="pagination-btn"
+                disabled={!offersPagination.hasNext}
+                onClick={() => changeOffersPage(offersPagination.page + 1)}
+                type="button"
+              >
+                Keyingi <ChevronRight size={15} />
+              </button>
+            </nav>
+          )}
 
-              {displayedOffers.length < visibleOffers.length && (
-                <div className="load-more-wrap">
-                  <button
-                    className="button button-cream load-more-btn"
-                    onClick={() => setVisibleLimit((prev) => prev + 9)}
-                    type="button"
-                  >
-                    <ChevronDown size={16} />
-                    Yana ko‘proq ko‘rsatish ({visibleOffers.length - displayedOffers.length} ta qoldi)
-                  </button>
-                </div>
+          {displayedOffers.length === 0 && (
+            <div className="empty-state">
+              <Search aria-hidden="true" size={22} />
+              <p>
+                {viewMode === 'favorites'
+                  ? 'Sizda hali saqlangan sevimli takliflar yo‘q. E‘lonlardagi saqlash tugmasini bosing.'
+                  : filterOnlyMine
+                  ? 'Siz hali taklif qo‘shmagansiz.'
+                  : text.noResults}
+              </p>
+              {filterOnlyMine ? (
+                <button className="button button-primary" onClick={handleAddOfferClick} type="button">
+                  Birinchi taklifingizni qo‘shing <ArrowUpRight aria-hidden="true" size={14} />
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setSearch('')
+                    setActiveCategory(text.all)
+                    setGenderFilter('all')
+                    setLocationFilter('all')
+                    setSortBy('newest')
+                    setFilterOnlyMine(false)
+                    setViewMode('offers')
+                    setOffersPage(1)
+                  }}
+                  type="button"
+                >
+                  Filtrlarni tozalash <ArrowUpRight aria-hidden="true" size={14} />
+                </button>
               )}
-
-              {visibleOffers.length === 0 && (
-                <div className="empty-state">
-                  <Search aria-hidden="true" size={22} />
-                  <p>
-                    {viewMode === 'favorites'
-                      ? 'Sizda hali saqlangan sevimli takliflar yo‘q. E‘lonlardagi saqlash tugmasini bosing.'
-                      : filterOnlyMine
-                      ? 'Siz hali taklif qo‘shmagansiz.'
-                      : text.noResults}
-                  </p>
-                  {filterOnlyMine ? (
-                    <button className="button button-primary" onClick={handleAddOfferClick} type="button">
-                      Birinchi taklifingizni qo‘shing <ArrowUpRight aria-hidden="true" size={14} />
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        setSearch('')
-                        setActiveCategory(text.all)
-                        setGenderFilter('all')
-                        setLocationFilter('all')
-                        setSortBy('newest')
-                        setFilterOnlyMine(false)
-                        setViewMode('offers')
-                      }}
-                      type="button"
-                    >
-                      Filtrlarni tozalash <ArrowUpRight aria-hidden="true" size={14} />
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
+            </div>
           )}
         </section>
 
@@ -1584,6 +1451,7 @@ export function SwaplyApp({
           createdAt={authUser?.createdAt}
           email={authUser?.email}
           gender={profile.gender}
+          hideExternalContacts={Boolean(authUser?.hideExternalContacts)}
           myOffersCount={myOffersCount}
           name={profile.name}
           onClose={() => setModal(null)}
@@ -1606,7 +1474,24 @@ export function SwaplyApp({
       )}
 
       {modal === 'securityNotice' && (
-        <SecurityNoticeModal onClose={() => setModal(null)} />
+        <SecurityNoticeModal
+          hasDirectChat={Boolean(unlockedConversationId)}
+          onClose={() => {
+            setModal(null)
+            setUnlockedConversationId(null)
+          }}
+          onOpenDirectChat={() => {
+            const convId = unlockedConversationId
+            setModal(null)
+            setUnlockedConversationId(null)
+            if (convId) {
+              router.push(`/chat?conversationId=${encodeURIComponent(convId)}`)
+            } else if (selectedOfferForUnlock) {
+              handleStartChat(selectedOfferForUnlock.userId, selectedOfferForUnlock.username)
+            }
+          }}
+          targetName={selectedOfferForUnlock?.name}
+        />
       )}
 
       {modal === 'report' && (

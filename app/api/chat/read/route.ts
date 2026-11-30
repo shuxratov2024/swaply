@@ -8,7 +8,7 @@ export async function PATCH(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'chat:read', maxNormal: 90, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request)
+    const auth = await authenticateRequest(request)
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{ conversationId?: unknown }>(request)

@@ -16,7 +16,7 @@ export async function GET(
     const rl = applyRateLimit(request, { key: 'chat:msgs:get', maxNormal: 90, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Xabarlarni o‘qish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Xabarlarni o‘qish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const { conversationId } = await context.params
@@ -49,7 +49,7 @@ export async function POST(
     const ipRl = applyRateLimit(request, { key: 'chat:msg:ip', maxNormal: 45, maxBot: 4, windowMs: 60_000 })
     if (ipRl) return ipRl
 
-    const auth = authenticateRequest(request, 'Xabar yuborish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Xabar yuborish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const rl = checkRateLimit(`chat-msg:${auth.user.id}`, 1, 1500)

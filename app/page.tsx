@@ -1,23 +1,51 @@
 import { SwaplyApp } from '@/components/swaply/swaply-app'
 import {
-  getAllOffers,
+  ensureDbReady,
   getAllPublicUsers,
+  getOffersPaginated,
   getPlatformPublicStats,
+  getPlatformSettings,
   sanitizeOfferForViewer,
 } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
-export default function Page() {
-  const initialOffers = getAllOffers().map((offer) => sanitizeOfferForViewer(offer, null))
+export default async function Page() {
+  await ensureDbReady()
+  const paginated = getOffersPaginated({ page: 1, limit: 9, sort: 'newest' })
+  const initialOffers = paginated.offers.map((offer) => sanitizeOfferForViewer(offer, null))
   const initialMembers = getAllPublicUsers()
   const initialStats = getPlatformPublicStats()
+  const settings = getPlatformSettings()
+
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: 'Swaply',
+    url: siteUrl,
+    description:
+      'Swaply — ko‘nikma va bilimlarni pulsiz, vaqt va mahorat asosida barter qilish platformasi.',
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: `${siteUrl}/?search={search_term_string}`,
+      'query-input': 'required name=search_term_string',
+    },
+  }
 
   return (
-    <SwaplyApp
-      initialMembers={initialMembers}
-      initialOffers={initialOffers}
-      initialStats={initialStats}
-    />
+    <>
+      <script
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        type="application/ld+json"
+      />
+      <SwaplyApp
+        announcement={settings.announcementEnabled ? settings.announcementText : undefined}
+        initialMembers={initialMembers}
+        initialOffers={initialOffers}
+        initialPagination={paginated.pagination}
+        initialStats={initialStats}
+      />
+    </>
   )
 }

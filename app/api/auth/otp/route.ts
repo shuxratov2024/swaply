@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import {
+  ensureDbReady,
   createOtpChallenge,
   findUserByEmail,
   isUsernameAvailable,
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest) {
       windowMs: 60_000,
     })
     if (rl) return rl
+
+    await ensureDbReady()
 
     const parsed = await parseJsonBody<{
       action?: unknown

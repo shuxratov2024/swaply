@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { findUserByEmail, isUsernameAvailable, createUser, verifyOtpChallenge } from '@/lib/db'
+import {
+  ensureDbReady,
+  findUserByEmail,
+  getPlatformSettings,
+  isUsernameAvailable,
+  createUser,
+  verifyOtpChallenge,
+} from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
 
@@ -13,6 +20,14 @@ export async function POST(request: NextRequest) {
       windowMs: 60_000,
     })
     if (rl) return rl
+
+    await ensureDbReady()
+    if (!getPlatformSettings().allowRegistrations) {
+      return NextResponse.json(
+        { error: 'Hozircha yangi ro‘yxatdan o‘tish vaqtincha yopilgan' },
+        { status: 403 }
+      )
+    }
 
     const parsed = await parseJsonBody<{
       name?: unknown

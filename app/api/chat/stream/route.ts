@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
   const rl = applyRateLimit(request, { key: 'chat:stream', maxNormal: 30, maxBot: 3, windowMs: 60_000 })
   if (rl) return rl
 
-  const auth = authenticateRequest(request, 'Real-time chatga ulanish uchun tizimga kiring')
+  const auth = await authenticateRequest(request, 'Real-time chatga ulanish uchun tizimga kiring')
   if (auth.error) return auth.error
 
   const encoder = new TextEncoder()

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { findUserByEmailOrUsername } from '@/lib/db'
+import { ensureDbReady, findUserByEmailOrUsername } from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
 import { checkAuthLockout, clearAuthFailures, recordAuthFailure } from '@/lib/rate-limit'
@@ -14,6 +14,8 @@ export async function POST(request: NextRequest) {
       windowMs: 60_000,
     })
     if (rl) return rl
+
+    await ensureDbReady()
 
     const parsed = await parseJsonBody<{ email?: unknown; password?: unknown }>(request)
     if (parsed.error) return parsed.error

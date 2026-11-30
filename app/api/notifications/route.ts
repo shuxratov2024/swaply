@@ -7,7 +7,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'notifications:get', maxNormal: 80, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Bildirishnomalarni ko‘rish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Bildirishnomalarni ko‘rish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const data = getUserNotifications(auth.user.id)
@@ -23,7 +23,7 @@ export async function PATCH(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'notifications:patch', maxNormal: 40, maxBot: 5, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Tizimga kiring')
+    const auth = await authenticateRequest(request, 'Tizimga kiring')
     if (auth.error) return auth.error
 
     const parsed = await parseJsonBody<{ notificationId?: unknown }>(request).catch(() => ({

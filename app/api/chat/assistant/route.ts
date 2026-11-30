@@ -152,7 +152,7 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'chat:assistant:get', maxNormal: 60, maxBot: 8, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(request, 'Yordamchini ochish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Yordamchini ochish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const { searchParams } = new URL(request.url)
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
     const ipRl = applyRateLimit(request, { key: 'chat:assistant:ip', maxNormal: 30, maxBot: 3, windowMs: 60_000 })
     if (ipRl) return ipRl
 
-    const auth = authenticateRequest(request, 'Yordamchiga yozish uchun tizimga kiring')
+    const auth = await authenticateRequest(request, 'Yordamchiga yozish uchun tizimga kiring')
     if (auth.error) return auth.error
 
     const rl = checkRateLimit(`assistant:${auth.user.id}`, 10, 15_000)
@@ -225,7 +225,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const auth = authenticateRequest(request)
+    const auth = await authenticateRequest(request)
     if (auth.error) return auth.error
     clearAssistantHistory(auth.user.id)
     return NextResponse.json({ success: true })

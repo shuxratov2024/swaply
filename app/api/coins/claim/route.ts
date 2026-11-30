@@ -7,7 +7,7 @@ export async function POST(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'coins:claim', maxNormal: 15, maxBot: 2, windowMs: 60_000 })
     if (rl) return rl
 
-    const auth = authenticateRequest(
+    const auth = await authenticateRequest(
       request,
       "Tangalarni olish uchun ro'yxatdan o'ting yoki tizimga kiring"
     )
