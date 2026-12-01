@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     locale: 'uz_UZ',
     images: [
       {
-        url: '/icon-dark-32x32.png',
+        url: '/icon-512x512.png',
         width: 512,
         height: 512,
         alt: 'Swaply Platform',
@@ -63,23 +63,15 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Swaply — Ko‘nikmalarni pulsiz almashtiring',
     description: 'Pul emas, faqat vaqt va mahorat barter qilinadi.',
-    images: ['/icon-dark-32x32.png'],
+    images: ['/icon-512x512.png'],
   },
   icons: {
     icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon-light-32x32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
     ],
+    shortcut: '/favicon.ico',
     apple: '/apple-icon.png',
   },
 }

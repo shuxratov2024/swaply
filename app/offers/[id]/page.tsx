@@ -27,7 +27,7 @@ export async function generateMetadata({
       title,
       description: offer.description,
       type: 'article',
-      images: offer.avatar ? [offer.avatar] : ['/icon-dark-32x32.png'],
+      images: offer.avatar ? [offer.avatar] : ['/icon-512x512.png'],
     },
     twitter: {
       card: 'summary',
