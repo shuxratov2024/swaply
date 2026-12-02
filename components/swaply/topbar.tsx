@@ -12,6 +12,7 @@ import {
   Globe2,
   LogIn,
   LogOut,
+  Menu,
   MessageSquare,
   Plus,
   Search,
@@ -81,14 +82,16 @@ export function Topbar({
   const [showDropdown, setShowDropdown] = useState(false)
   const [showNotifs, setShowNotifs] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
-  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
+  const [toolboxOpen, setToolboxOpen] = useState(false)
+  const [toolboxNotifsOpen, setToolboxNotifsOpen] = useState(false)
   const [searching, setSearching] = useState(false)
+  const headerRef = useRef<HTMLElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
   const accountRef = useRef<HTMLDivElement>(null)
-  const mobileSearchInputRef = useRef<HTMLInputElement>(null)
 
   const isStaff = role === 'admin' || role === 'supporter'
+  const totalAlerts = unreadNotificationsCount + pendingSwapsCount + totalUnread
 
   useEffect(() => {
     const clean = headerSearch.trim()
@@ -140,12 +143,16 @@ export function Topbar({
       if (accountRef.current && !accountRef.current.contains(event.target as Node)) {
         setShowAccountMenu(false)
       }
+      if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
+        setToolboxOpen(false)
+      }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setShowDropdown(false)
         setShowNotifs(false)
         setShowAccountMenu(false)
+        setToolboxOpen(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -157,7 +164,7 @@ export function Topbar({
   }, [])
 
   return (
-    <header className="topbar-wrap">
+    <header className="topbar-wrap" ref={headerRef}>
       <nav aria-label="Asosiy navigatsiya" className="topbar">
         <a aria-label="Swaply bosh sahifa" className="brand" href="#top">
           <span className="brand-icon">
@@ -169,10 +176,7 @@ export function Topbar({
           <span className="brand-tag">{text.skillBarter}</span>
         </a>
 
-        <div
-          className={`header-user-search-wrap ${mobileSearchOpen ? 'is-mobile-open' : ''}`}
-          ref={dropdownRef}
-        >
+        <div className="header-user-search-wrap" ref={dropdownRef}>
           <div className="header-search-input-box">
             <Search className="header-search-icon" size={14} />
             <input
@@ -182,18 +186,16 @@ export function Topbar({
                 if (searchResults.length > 0) setShowDropdown(true)
               }}
               placeholder="A’zo qidirish (@username, Ism)..."
-              ref={mobileSearchInputRef}
               type="text"
               value={headerSearch}
             />
-            {(headerSearch || mobileSearchOpen) && (
+            {headerSearch && (
               <button
-                aria-label="Qidiruvni yopish"
+                aria-label="Qidiruvni tozalash"
                 className="header-clear-search"
                 onClick={() => {
                   setHeaderSearch('')
                   setShowDropdown(false)
-                  setMobileSearchOpen(false)
                 }}
                 type="button"
               >
@@ -252,25 +254,6 @@ export function Topbar({
         </div>
 
         <div className="topbar-actions">
-          <button
-            aria-expanded={mobileSearchOpen}
-            aria-label="A’zo qidirish"
-            className={`topbar-icon-pill mobile-search-toggle ${mobileSearchOpen ? 'is-active' : ''}`}
-            onClick={() => {
-              setMobileSearchOpen((prev) => {
-                const next = !prev
-                if (next) {
-                  window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40)
-                }
-                return next
-              })
-            }}
-            title="A’zo qidirish"
-            type="button"
-          >
-            <Search size={14} />
-          </button>
-
           {isLoggedIn && (
             <Link
               aria-label="Swaply Chat"
@@ -372,19 +355,11 @@ export function Topbar({
             </div>
           )}
 
-          <button
-            className={`button button-primary nav-add ${!isLoggedIn ? 'nav-add-guest' : ''}`}
-            onClick={onAdd}
-            type="button"
-          >
+          <button className="button button-primary nav-add" onClick={onAdd} type="button">
             <Plus aria-hidden="true" size={15} /> {text.addOffer}
           </button>
 
-          <div
-            aria-label={text.language}
-            className={`language-switcher ${isLoggedIn ? 'language-switcher-auth' : ''}`}
-            role="group"
-          >
+          <div aria-label={text.language} className="language-switcher" role="group">
             <Globe2 aria-hidden="true" size={14} />
             {(['UZ', 'RU', 'EN'] as Locale[]).map((option) => (
               <button
@@ -481,22 +456,6 @@ export function Topbar({
                     </a>
                   )}
 
-                  <div className="account-menu-lang-row">
-                    <span>Til:</span>
-                    <div>
-                      {(['UZ', 'RU', 'EN'] as Locale[]).map((option) => (
-                        <button
-                          className={locale === option ? 'is-active' : ''}
-                          key={option}
-                          onClick={() => onLocaleChange(option)}
-                          type="button"
-                        >
-                          {option}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
                   <div className="account-menu-divider" />
 
                   <button
@@ -526,13 +485,334 @@ export function Topbar({
                 type="button"
               >
                 <UserPlus aria-hidden="true" size={13} />
-                <span className="signup-cta-full">Ro‘yxatdan o‘tish</span>
-                <span className="signup-cta-short">Qo‘shilish</span>
+                <span>Ro‘yxatdan o‘tish</span>
               </button>
             </div>
           )}
         </div>
+
+        {/* Mobile single toggle + compact status */}
+        <div className="mobile-topbar-controls">
+          {isLoggedIn ? (
+            <button
+              aria-label={`${text.wallet}: ${coins} ${text.coinLabel}`}
+              className="mobile-wallet-chip"
+              onClick={() => {
+                setToolboxOpen(false)
+                onWalletClick?.()
+              }}
+              type="button"
+            >
+              <Coins size={14} />
+              <span className="tabular-nums">{coins}</span>
+            </button>
+          ) : (
+            <button className="mobile-signin-chip" onClick={onSignIn} type="button">
+              <LogIn size={13} />
+              <span>{text.signIn}</span>
+            </button>
+          )}
+
+          <button
+            aria-expanded={toolboxOpen}
+            aria-label={toolboxOpen ? 'Menyuni yopish' : 'Menyu va vositalar'}
+            className={`mobile-toolbox-btn ${toolboxOpen ? 'is-open' : ''}`}
+            onClick={() => setToolboxOpen((v) => !v)}
+            type="button"
+          >
+            {toolboxOpen ? <X size={18} /> : <Menu size={18} />}
+            <span>{toolboxOpen ? 'Yopish' : 'Menyu'}</span>
+            {!toolboxOpen && isLoggedIn && totalAlerts > 0 && (
+              <span className="mobile-toolbox-badge tabular-nums">{totalAlerts}</span>
+            )}
+          </button>
+        </div>
       </nav>
+
+      {/* Mobile Toolbox Drawer */}
+      {toolboxOpen && (
+        <div className="mobile-toolbox-panel surface-card">
+          {/* Member Search inside Toolbox */}
+          <div className="toolbox-search-box">
+            <div className="header-search-input-box">
+              <Search className="header-search-icon" size={14} />
+              <input
+                className="header-search-input"
+                onChange={(e) => setHeaderSearch(e.target.value)}
+                placeholder="A’zo qidirish (@username, Ism)..."
+                type="text"
+                value={headerSearch}
+              />
+              {headerSearch && (
+                <button
+                  aria-label="Qidiruvni tozalash"
+                  className="header-clear-search"
+                  onClick={() => {
+                    setHeaderSearch('')
+                    setShowDropdown(false)
+                  }}
+                  type="button"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            {headerSearch.trim().length >= 2 && (
+              <div className="toolbox-search-results">
+                {searchResults.length === 0 ? (
+                  <div className="dropdown-empty">
+                    {searching ? 'Qidirilmoqda...' : 'Foydalanuvchi topilmadi'}
+                  </div>
+                ) : (
+                  searchResults.slice(0, 5).map((user) => (
+                    <button
+                      className="dropdown-user-item dropdown-user-btn"
+                      key={user.id}
+                      onClick={() => {
+                        onSelectUser?.(user)
+                        setToolboxOpen(false)
+                        setHeaderSearch('')
+                      }}
+                      type="button"
+                    >
+                      <img
+                        alt={user.name}
+                        className="dropdown-user-avatar"
+                        onError={(e) => {
+                          e.currentTarget.src = '/placeholder-user.jpg'
+                        }}
+                        src={user.avatar || '/placeholder-user.jpg'}
+                      />
+                      <div className="dropdown-user-meta">
+                        <div className="dropdown-user-name">
+                          <strong>{user.name}</strong>
+                        </div>
+                        <span className="dropdown-user-username">@{user.username}</span>
+                      </div>
+                      {user.skillsTeach && user.skillsTeach.length > 0 && (
+                        <span className="dropdown-teach-badge">{user.skillsTeach[0]}</span>
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          {isLoggedIn ? (
+            <>
+              <div className="toolbox-user-card">
+                <img
+                  alt={name}
+                  className="toolbox-user-avatar"
+                  onError={(e) => {
+                    e.currentTarget.src = '/placeholder-user.jpg'
+                  }}
+                  src={avatar || '/placeholder-user.jpg'}
+                />
+                <div className="toolbox-user-meta">
+                  <strong>{name || 'Foydalanuvchi'}</strong>
+                  <span>@{username || 'user'}</span>
+                </div>
+                <button
+                  className="wallet-bonus"
+                  disabled={claimed}
+                  onClick={() => onClaim()}
+                  type="button"
+                >
+                  {claimed ? <Check size={13} /> : <Plus size={13} />}
+                  <span>{claimed ? text.claimed : text.dailyBonus}</span>
+                </button>
+              </div>
+
+              <div className="toolbox-actions-grid">
+                <button
+                  className="toolbox-tile is-primary"
+                  onClick={() => {
+                    setToolboxOpen(false)
+                    onAdd()
+                  }}
+                  type="button"
+                >
+                  <Plus size={16} />
+                  <span>{text.addOffer}</span>
+                </button>
+
+                <Link
+                  className="toolbox-tile"
+                  href="/chat"
+                  onClick={() => setToolboxOpen(false)}
+                >
+                  <MessageSquare size={16} />
+                  <span>Chat</span>
+                  {totalUnread > 0 && (
+                    <span className="toolbox-tile-badge tabular-nums">{totalUnread}</span>
+                  )}
+                </Link>
+
+                <button
+                  className="toolbox-tile"
+                  onClick={() => setToolboxNotifsOpen((v) => !v)}
+                  type="button"
+                >
+                  <Bell size={16} />
+                  <span>Bildirishnoma</span>
+                  {unreadNotificationsCount + pendingSwapsCount > 0 && (
+                    <span className="toolbox-tile-badge tabular-nums">
+                      {unreadNotificationsCount + pendingSwapsCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  className="toolbox-tile"
+                  onClick={() => {
+                    setToolboxOpen(false)
+                    onWalletClick?.()
+                  }}
+                  type="button"
+                >
+                  <Wallet size={16} />
+                  <span>Hamyon ({coins})</span>
+                </button>
+
+                <button
+                  className="toolbox-tile"
+                  onClick={() => {
+                    setToolboxOpen(false)
+                    onEditProfile()
+                  }}
+                  type="button"
+                >
+                  <User size={16} />
+                  <span>Profilim</span>
+                </button>
+
+                {onOpenSwaps && (
+                  <button
+                    className="toolbox-tile"
+                    onClick={() => {
+                      setToolboxOpen(false)
+                      onOpenSwaps()
+                    }}
+                    type="button"
+                  >
+                    <ArrowLeftRight size={16} />
+                    <span>Almashuvlarim</span>
+                    {pendingSwapsCount > 0 && (
+                      <span className="toolbox-tile-badge tabular-nums">{pendingSwapsCount}</span>
+                    )}
+                  </button>
+                )}
+
+                {isStaff && (
+                  <a
+                    className="toolbox-tile"
+                    href={ADMIN_URL}
+                    onClick={() => setToolboxOpen(false)}
+                  >
+                    <Shield size={16} />
+                    <span>Admin Console</span>
+                  </a>
+                )}
+
+                <button
+                  className="toolbox-tile is-danger"
+                  onClick={() => {
+                    setToolboxOpen(false)
+                    onLogout()
+                  }}
+                  type="button"
+                >
+                  <LogOut size={16} />
+                  <span>Chiqish</span>
+                </button>
+              </div>
+
+              {toolboxNotifsOpen && (
+                <div className="toolbox-notifs-box">
+                  <div className="notif-dropdown-header">
+                    <strong>Bildirishnomalar</strong>
+                    {unreadNotificationsCount > 0 && onMarkNotificationsRead && (
+                      <button
+                        className="otp-link-btn"
+                        onClick={() => onMarkNotificationsRead()}
+                        type="button"
+                      >
+                        O‘qilgan qilish
+                      </button>
+                    )}
+                  </div>
+                  {notifications.length === 0 ? (
+                    <div className="dropdown-empty">Hozircha bildirishnomalar yo‘q</div>
+                  ) : (
+                    <div className="notif-list">
+                      {notifications.slice(0, 6).map((n) => (
+                        <div className={`notif-item ${n.read ? 'is-read' : 'is-unread'}`} key={n.id}>
+                          <strong>{n.title}</strong>
+                          <p>{n.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="toolbox-guest-actions">
+              <button
+                className="button button-primary"
+                onClick={() => {
+                  setToolboxOpen(false)
+                  onRegister()
+                }}
+                type="button"
+              >
+                <UserPlus size={15} /> Ro‘yxatdan o‘tish (+5 tanga)
+              </button>
+              <button
+                className="button button-cream"
+                onClick={() => {
+                  setToolboxOpen(false)
+                  onSignIn()
+                }}
+                type="button"
+              >
+                <LogIn size={15} /> {text.signIn}
+              </button>
+              <button
+                className="button button-cream"
+                onClick={() => {
+                  setToolboxOpen(false)
+                  onAdd()
+                }}
+                type="button"
+              >
+                <Plus size={15} /> {text.addOffer}
+              </button>
+            </div>
+          )}
+
+          <div className="toolbox-lang-row">
+            <span>
+              <Globe2 size={14} /> {text.language}
+            </span>
+            <div className="toolbox-lang-pills">
+              {(['UZ', 'RU', 'EN'] as Locale[]).map((option) => (
+                <button
+                  className={locale === option ? 'is-active' : ''}
+                  key={option}
+                  onClick={() => onLocaleChange(option)}
+                  type="button"
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   )
 }

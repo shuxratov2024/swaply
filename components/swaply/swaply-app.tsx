@@ -1215,38 +1215,40 @@ export function SwaplyApp({
             </div>
 
             <div className="gender-filter-bar">
-              <span className="gender-filter-label">Filtr:</span>
-              <div className="gender-filter-pills">
-                <button
-                  className={`gender-pill ${genderFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => {
-                    setGenderFilter('all')
-                    setOffersPage(1)
-                  }}
-                  type="button"
-                >
-                  Barchasi
-                </button>
-                <button
-                  className={`gender-pill ${genderFilter === 'male' ? 'active' : ''}`}
-                  onClick={() => {
-                    setGenderFilter('male')
-                    setOffersPage(1)
-                  }}
-                  type="button"
-                >
-                  Erkaklar
-                </button>
-                <button
-                  className={`gender-pill ${genderFilter === 'female' ? 'active' : ''}`}
-                  onClick={() => {
-                    setGenderFilter('female')
-                    setOffersPage(1)
-                  }}
-                  type="button"
-                >
-                  Ayollar
-                </button>
+              <div className="gender-filter-group">
+                <span className="gender-filter-label">Filtr:</span>
+                <div className="gender-filter-pills">
+                  <button
+                    className={`gender-pill ${genderFilter === 'all' ? 'active' : ''}`}
+                    onClick={() => {
+                      setGenderFilter('all')
+                      setOffersPage(1)
+                    }}
+                    type="button"
+                  >
+                    Barchasi
+                  </button>
+                  <button
+                    className={`gender-pill ${genderFilter === 'male' ? 'active' : ''}`}
+                    onClick={() => {
+                      setGenderFilter('male')
+                      setOffersPage(1)
+                    }}
+                    type="button"
+                  >
+                    Erkaklar
+                  </button>
+                  <button
+                    className={`gender-pill ${genderFilter === 'female' ? 'active' : ''}`}
+                    onClick={() => {
+                      setGenderFilter('female')
+                      setOffersPage(1)
+                    }}
+                    type="button"
+                  >
+                    Ayollar
+                  </button>
+                </div>
               </div>
 
               <div className="extra-filter-controls">
