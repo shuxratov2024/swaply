@@ -25,7 +25,13 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const rl = applyRateLimit(request, { key: 'reports:post', maxNormal: 8, maxBot: 2, windowMs: 60_000 })
+    const rl = applyRateLimit(request, {
+      key: 'reports:post',
+      maxNormal: 6,
+      maxBot: 1,
+      windowMs: 60_000,
+      blockBots: true,
+    })
     if (rl) return rl
 
     await ensureDbReady()
@@ -37,10 +43,15 @@ export async function POST(request: NextRequest) {
       targetUsername?: unknown
       reason?: unknown
       description?: unknown
+      website?: unknown
     }>(request)
     if (parsed.error) return parsed.error
 
-    const { targetType, targetId, targetName, targetUsername, reason, description } = parsed.data
+    const { targetType, targetId, targetName, targetUsername, reason, description, website } = parsed.data
+
+    if (typeof website === 'string' && website.trim().length > 0) {
+      return NextResponse.json({ error: 'So‘rov rad etildi' }, { status: 400 })
+    }
 
     if (
       typeof reason !== 'string' || !VALID_REASONS.has(reason) ||

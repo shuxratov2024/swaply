@@ -352,95 +352,156 @@ export function SwaplyApp({
   }, [modal])
 
   useEffect(() => {
+    const today = new Date().toISOString().split('T')[0]
+
+    const applyAuthenticatedUser = (user: AuthUser, token?: string | null) => {
+      if (token) {
+        localStorage.setItem('swaply_token', token)
+      }
+      localStorage.setItem('swaply_user', JSON.stringify(user))
+      setAuthUser(user)
+      setIsLoggedIn(true)
+      setCoins(user.coins ?? 0)
+      if (Array.isArray(user.unlockedOfferIds)) {
+        setRevealedContacts(user.unlockedOfferIds)
+      }
+      if (user.lastClaimDate === today) {
+        setClaimed(true)
+      }
+      setProfile({
+        name: user.name,
+        username: user.username || '',
+        bio: user.bio || '',
+        avatar: user.avatar || '',
+        gender: user.gender || 'male',
+      })
+    }
+
+    const syncFavorites = (userFavs: string[], token: string) => {
+      const localFavs: string[] = (() => {
+        try {
+          return JSON.parse(localStorage.getItem('swaply_favorites') || '[]')
+        } catch {
+          return []
+        }
+      })()
+      if (localFavs.length > 0) {
+        fetch('/api/favorites', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ offerIds: localFavs }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((syncData) => {
+            if (Array.isArray(syncData?.favorites)) {
+              setFavorites(syncData.favorites)
+              localStorage.setItem('swaply_favorites', JSON.stringify(syncData.favorites))
+            }
+          })
+          .catch(() => {})
+      } else {
+        setFavorites(userFavs)
+      }
+    }
+
+    // Check OAuth URL status params (?authSuccess=... / ?authError=...) & #tgAuthResult=
+    const urlParams = new URLSearchParams(window.location.search)
+    const authSuccess = urlParams.get('authSuccess')
+    const authError = urlParams.get('authError')
+    if (authSuccess || authError) {
+      urlParams.delete('authSuccess')
+      urlParams.delete('authError')
+      const cleanQs = urlParams.toString()
+      const cleanUrl = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ''}${window.location.hash}`
+      window.history.replaceState({}, '', cleanUrl)
+
+      if (authError) {
+        const errMessages: Record<string, string> = {
+          google_not_configured: 'Google orqali kirish hali sozlanmagan',
+          google_cancelled: 'Google orqali kirish bekor qilindi',
+          google_invalid_state: 'Xavfsizlik tekshiruvi muddati tugadi, qayta urining',
+          google_unverified_email: 'Google emailingiz tasdiqlanmagan',
+          telegram_not_configured: 'Telegram orqali kirish hali sozlanmagan',
+          telegram_invalid: 'Telegram tasdiqlash ma’lumotlari yaroqsiz',
+          banned: 'Sizning hisobingiz bloklangan',
+          registrations_closed: 'Yangi ro‘yxatdan o‘tish vaqtincha yopilgan',
+        }
+        showToast(errMessages[authError] || 'Tizimga kirishda xatolik yuz berdi')
+      }
+    }
+
+    // Handle Telegram OAuth fragment redirect (#tgAuthResult=...)
+    const hash = window.location.hash || ''
+    if (hash.startsWith('#tgAuthResult=')) {
+      const encoded = hash.slice('#tgAuthResult='.length)
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
+      try {
+        const decoded = JSON.parse(atob(decodeURIComponent(encoded))) as Record<string, unknown>
+        fetch('/api/auth/telegram', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(decoded),
+        })
+          .then((r) => r.json().then((d) => ({ ok: r.ok, data: d })))
+          .then(({ ok, data }) => {
+            if (ok && data?.user && data?.token) {
+              applyAuthenticatedUser(data.user, data.token)
+              window.dispatchEvent(new Event('swaply-auth-changed'))
+              fetchData()
+              fetchNotificationsAndSwaps()
+              showToast(`Xush kelibsiz, ${data.user.name}!`)
+            } else {
+              showToast(data?.error || 'Telegram orqali kirishda xatolik')
+            }
+          })
+          .catch(() => showToast('Telegram orqali kirishda xatolik'))
+        return
+      } catch {}
+    }
+
     const savedUser = localStorage.getItem('swaply_user')
     const savedToken = localStorage.getItem('swaply_token')
 
     if (savedUser && savedToken) {
       try {
         const user = JSON.parse(savedUser) as AuthUser
-        setAuthUser(user)
-        setIsLoggedIn(true)
-        setCoins(user.coins ?? 0)
-
-        const today = new Date().toISOString().split('T')[0]
-        if (user.lastClaimDate === today) {
-          setClaimed(true)
-        }
-
-        setProfile({
-          name: user.name,
-          username: user.username || '',
-          bio: user.bio || '',
-          avatar: user.avatar || '',
-          gender: user.gender || 'male',
-        })
-
-        fetch('/api/auth/me', {
-          headers: { Authorization: `Bearer ${savedToken}` },
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data?.user) {
-              setAuthUser(data.user)
-              setCoins(data.user.coins ?? 0)
-              if (Array.isArray(data.user.unlockedOfferIds)) {
-                setRevealedContacts(data.user.unlockedOfferIds)
-              }
-              if (Array.isArray(data.user.favoriteOfferIds)) {
-                const localFavs: string[] = (() => {
-                  try {
-                    return JSON.parse(localStorage.getItem('swaply_favorites') || '[]')
-                  } catch {
-                    return []
-                  }
-                })()
-                if (localFavs.length > 0) {
-                  fetch('/api/favorites', {
-                    method: 'PUT',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      Authorization: `Bearer ${savedToken}`,
-                    },
-                    body: JSON.stringify({ offerIds: localFavs }),
-                  })
-                    .then((r) => (r.ok ? r.json() : null))
-                    .then((syncData) => {
-                      if (Array.isArray(syncData?.favorites)) {
-                        setFavorites(syncData.favorites)
-                        localStorage.setItem('swaply_favorites', JSON.stringify(syncData.favorites))
-                      }
-                    })
-                    .catch(() => {})
-                } else {
-                  setFavorites(data.user.favoriteOfferIds)
-                }
-              }
-              if (data.user.lastClaimDate === today) {
-                setClaimed(true)
-              }
-              fetchData()
-              fetchNotificationsAndSwaps()
-              setProfile({
-                name: data.user.name,
-                username: data.user.username || '',
-                bio: data.user.bio || '',
-                avatar: data.user.avatar || '',
-                gender: data.user.gender || 'male',
-              })
-              localStorage.setItem('swaply_user', JSON.stringify(data.user))
-            } else {
-              handleLogoutCleanup()
-            }
-          })
-          .catch(() => {})
-      } catch {
-        handleLogoutCleanup()
-      }
-    } else {
-      setCoins(0)
-      setIsLoggedIn(false)
-      setAuthUser(null)
+        applyAuthenticatedUser(user)
+      } catch {}
     }
+
+    fetch('/api/auth/me', {
+      headers: savedToken ? { Authorization: `Bearer ${savedToken}` } : {},
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          const activeToken = data.token || savedToken || ''
+          applyAuthenticatedUser(data.user, activeToken || null)
+          if (Array.isArray(data.user.favoriteOfferIds) && activeToken) {
+            syncFavorites(data.user.favoriteOfferIds, activeToken)
+          }
+          if (!savedToken && activeToken) {
+            window.dispatchEvent(new Event('swaply-auth-changed'))
+          }
+          if (authSuccess === 'google') {
+            showToast(`Google orqali xush kelibsiz, ${data.user.name}!`)
+          } else if (authSuccess === 'telegram') {
+            showToast(`Telegram orqali xush kelibsiz, ${data.user.name}!`)
+          }
+          fetchData()
+          fetchNotificationsAndSwaps()
+        } else if (savedUser || savedToken) {
+          handleLogoutCleanup()
+        } else {
+          setCoins(0)
+          setIsLoggedIn(false)
+          setAuthUser(null)
+        }
+      })
+      .catch(() => {})
   }, [])
 
   function handleLogoutCleanup() {
@@ -1044,6 +1105,34 @@ export function SwaplyApp({
       <div className="ambient-orb ambient-orb-left" />
       <div className="ambient-orb ambient-orb-right" />
 
+      <Topbar
+        avatar={profile.avatar}
+        claimed={claimed}
+        coins={coins}
+        isLoggedIn={isLoggedIn}
+        locale={locale}
+        name={profile.name}
+        notifications={notifications}
+        onAdd={handleAddOfferClick}
+        onClaim={handleClaimDailyCoin}
+        onEditProfile={handleProfileClick}
+        onLocaleChange={handleLocaleChange}
+        onLogout={handleLogoutCleanup}
+        onMarkNotificationsRead={handleMarkNotificationsRead}
+        onOpenSwaps={() => {
+          fetchNotificationsAndSwaps()
+          setModal('mySwaps')
+        }}
+        onRegister={openRegisterModal}
+        onSelectUser={openPublicProfile}
+        onSignIn={openSignInModal}
+        onWalletClick={handleWalletClick}
+        pendingSwapsCount={pendingSwapsCount}
+        role={authUser?.role}
+        unreadNotificationsCount={unreadNotificationsCount}
+        username={profile.username}
+      />
+
       <div className="page-wrap">
         {announcement && (
           <div className="platform-announcement surface-card" role="status">
@@ -1052,38 +1141,11 @@ export function SwaplyApp({
           </div>
         )}
 
-        <Topbar
-          avatar={profile.avatar}
-          claimed={claimed}
-          coins={coins}
-          isLoggedIn={isLoggedIn}
-          locale={locale}
-          name={profile.name}
-          notifications={notifications}
-          onAdd={handleAddOfferClick}
-          onClaim={handleClaimDailyCoin}
-          onEditProfile={handleProfileClick}
-          onLocaleChange={handleLocaleChange}
-          onLogout={handleLogoutCleanup}
-          onMarkNotificationsRead={handleMarkNotificationsRead}
-          onOpenSwaps={() => {
-            fetchNotificationsAndSwaps()
-            setModal('mySwaps')
-          }}
-          onRegister={openRegisterModal}
-          onSelectUser={openPublicProfile}
-          onSignIn={openSignInModal}
-          onWalletClick={handleWalletClick}
-          pendingSwapsCount={pendingSwapsCount}
-          role={authUser?.role}
-          unreadNotificationsCount={unreadNotificationsCount}
-          username={profile.username}
-        />
-
         <Hero
           activeCategory={activeCategory}
           coinsClaimed={isLoggedIn && claimed}
           locale={locale}
+          members={members}
           onAdd={handleAddOfferClick}
           onCategoryChange={(cat) => {
             setActiveCategory(cat)
@@ -1393,8 +1455,8 @@ export function SwaplyApp({
           <div className="footer-contact">
             <Mail aria-hidden="true" size={13} style={{ opacity: 0.7 }} />
             <span>{text.contactUs}:</span>
-            <a className="footer-email-link" href="mailto:swaplyuz@google.com">
-              swaplyuz@google.com
+            <a className="footer-email-link" href="mailto:info@swaply.uz">
+              info@swaply.uz
             </a>
           </div>
 

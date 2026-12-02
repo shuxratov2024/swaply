@@ -21,6 +21,14 @@ export async function POST(request: NextRequest) {
     })
     if (rl) return rl
 
+    const hourlyRl = applyRateLimit(request, {
+      key: 'auth:register:hourly',
+      maxNormal: 5,
+      maxBot: 1,
+      windowMs: 60 * 60_000,
+    })
+    if (hourlyRl) return hourlyRl
+
     await ensureDbReady()
     if (!getPlatformSettings().allowRegistrations) {
       return NextResponse.json(
@@ -138,7 +146,7 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     )
-    return setSessionCookie(res, token)
+    return setSessionCookie(res, token, request)
   } catch (error) {
     console.error('Register error:', error)
     return NextResponse.json(

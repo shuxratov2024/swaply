@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { applyRateLimit, authenticateRequest, sanitizeUser } from '@/lib/api-helpers'
+import {
+  applyRateLimit,
+  authenticateRequest,
+  extractRequestToken,
+  sanitizeUser,
+} from '@/lib/api-helpers'
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,9 +14,14 @@ export async function GET(request: NextRequest) {
     const auth = await authenticateRequest(request, 'Token topilmadi')
     if (auth.error) return auth.error
 
-    return NextResponse.json({
-      user: sanitizeUser(auth.user),
-    })
+    const token = extractRequestToken(request)
+    return NextResponse.json(
+      {
+        user: sanitizeUser(auth.user),
+        ...(token ? { token } : {}),
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    )
   } catch (error) {
     console.error('Me error:', error)
     return NextResponse.json(

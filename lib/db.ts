@@ -44,6 +44,9 @@ export type User = {
   unlockedOfferIds?: string[]
   favoriteOfferIds?: string[]
   hideExternalContacts?: boolean
+  googleId?: string
+  telegramId?: string
+  authProvider?: 'email' | 'google' | 'telegram'
   lastClaimDate?: string
   createdAt: string
 }
@@ -194,6 +197,16 @@ export type SmtpSettings = {
   pass: string
   from: string
   enabled: boolean
+  updatedAt?: string
+}
+
+export type OAuthSettings = {
+  googleEnabled: boolean
+  googleClientId: string
+  googleClientSecret: string
+  telegramEnabled: boolean
+  telegramBotUsername: string
+  telegramBotToken: string
   updatedAt?: string
 }
 
@@ -531,6 +544,12 @@ function readSchemaFromSql(): DatabaseSchema {
       unlockedOfferIds: parseJsonArray<string>(r.unlocked_offer_ids),
       favoriteOfferIds: parseJsonArray<string>(r.favorite_offer_ids),
       hideExternalContacts: Boolean(r.hide_external_contacts),
+      googleId: r.google_id ? String(r.google_id) : undefined,
+      telegramId: r.telegram_id ? String(r.telegram_id) : undefined,
+      authProvider:
+        r.auth_provider === 'google' || r.auth_provider === 'telegram'
+          ? r.auth_provider
+          : 'email',
       lastClaimDate: r.last_claim_date ? String(r.last_claim_date) : undefined,
       createdAt: String(r.created_at || new Date().toISOString()),
     })
@@ -796,8 +815,8 @@ function writeSchemaToSql(data: DatabaseSchema): void {
 
     for (const u of data.users || []) {
       db.run(
-        `INSERT INTO users (id, name, username, email, password, avatar, bio, gender, role, verified, banned, coins, phone, telegram, whatsapp, unlocked_offer_ids, favorite_offer_ids, hide_external_contacts, last_claim_date, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO users (id, name, username, email, password, avatar, bio, gender, role, verified, banned, coins, phone, telegram, whatsapp, unlocked_offer_ids, favorite_offer_ids, hide_external_contacts, google_id, telegram_id, auth_provider, last_claim_date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           u.id,
           u.name,
@@ -817,6 +836,9 @@ function writeSchemaToSql(data: DatabaseSchema): void {
           JSON.stringify(u.unlockedOfferIds || []),
           JSON.stringify(u.favoriteOfferIds || []),
           u.hideExternalContacts ? 1 : 0,
+          u.googleId || '',
+          u.telegramId || '',
+          u.authProvider || 'email',
           u.lastClaimDate || null,
           u.createdAt || new Date().toISOString(),
         ]
@@ -1279,12 +1301,173 @@ export function createUser(data: {
     role: cleanUsername === 'amir' ? 'admin' : 'user',
     avatar: data.avatar || '',
     bio: data.bio || '',
+    authProvider: 'email',
     coins: settings.signupBonusCoins ?? 5,
     createdAt: new Date().toISOString(),
   }
   db.users.push(newUser)
   writeDbFile(db)
   return newUser
+}
+
+export function generateUniqueUsername(rawBase: string): string {
+  let clean = (rawBase || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^@/, '')
+    .replace(/[^a-z0-9._]+/g, '_')
+    .replace(/[._]{2,}/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 18)
+    .replace(/^[._]+|[._]+$/g, '')
+
+  if (!clean || clean.length < 3) {
+    clean = `swaply_${crypto.randomInt(100, 9999)}`
+  }
+
+  if (isUsernameAvailable(clean).available) {
+    return clean
+  }
+
+  for (let i = 1; i <= 50; i++) {
+    const suffix = i <= 15 ? String(i) : String(crypto.randomInt(100, 9999))
+    const candidate = `${clean.slice(0, Math.max(3, 23 - suffix.length))}_${suffix}`
+    if (isUsernameAvailable(candidate).available) {
+      return candidate
+    }
+  }
+
+  return `user_${Date.now().toString(36)}`
+}
+
+export function findOrCreateGoogleUser(data: {
+  googleId: string
+  email: string
+  name: string
+  avatar?: string
+  fallbackPasswordHash: string
+}): { user?: User; created?: boolean; error?: string; status?: number } {
+  const db = ensureDbFile()
+  const cleanGoogleId = data.googleId.trim()
+  const cleanEmail = data.email.toLowerCase().trim()
+
+  let user =
+    db.users.find((u) => u.googleId && u.googleId === cleanGoogleId) ||
+    db.users.find((u) => u.email.toLowerCase() === cleanEmail)
+
+  if (user) {
+    if (user.banned) {
+      return {
+        error: 'Sizning hisobingiz bloklangan. Qo‘llab-quvvatlash xizmatiga murojaat qiling',
+        status: 403,
+      }
+    }
+    let changed = false
+    if (!user.googleId) {
+      user.googleId = cleanGoogleId
+      changed = true
+    }
+    if (!user.avatar && data.avatar) {
+      user.avatar = data.avatar
+      changed = true
+    }
+    if (!user.authProvider) {
+      user.authProvider = 'google'
+      changed = true
+    }
+    if (changed) writeDbFile(db)
+    return { user, created: false }
+  }
+
+  const settings = getPlatformSettings()
+  if (!settings.allowRegistrations) {
+    return { error: 'Hozircha yangi ro‘yxatdan o‘tish vaqtincha yopilgan', status: 403 }
+  }
+
+  const emailPrefix = cleanEmail.split('@')[0] || data.name
+  const username = generateUniqueUsername(emailPrefix)
+  const nextId = db.users.length > 0 ? Math.max(...db.users.map((u) => u.id)) + 1 : 1
+  const newUser: User = {
+    id: nextId,
+    name: (data.name || emailPrefix || 'Google User').trim().slice(0, 60),
+    username,
+    email: cleanEmail,
+    password: data.fallbackPasswordHash,
+    gender: 'other',
+    role: username === 'amir' ? 'admin' : 'user',
+    avatar: data.avatar || '',
+    bio: '',
+    googleId: cleanGoogleId,
+    authProvider: 'google',
+    coins: settings.signupBonusCoins ?? 5,
+    createdAt: new Date().toISOString(),
+  }
+  db.users.push(newUser)
+  writeDbFile(db)
+  return { user: newUser, created: true }
+}
+
+export function findOrCreateTelegramUser(data: {
+  telegramId: string
+  name: string
+  username?: string
+  avatar?: string
+  fallbackPasswordHash: string
+}): { user?: User; created?: boolean; error?: string; status?: number } {
+  const db = ensureDbFile()
+  const cleanTgId = data.telegramId.trim()
+  const tgHandle = data.username ? `@${data.username.trim().replace(/^@/, '')}` : ''
+
+  const user = db.users.find((u) => u.telegramId && u.telegramId === cleanTgId)
+  if (user) {
+    if (user.banned) {
+      return {
+        error: 'Sizning hisobingiz bloklangan. Qo‘llab-quvvatlash xizmatiga murojaat qiling',
+        status: 403,
+      }
+    }
+    let changed = false
+    if (tgHandle && !user.telegram) {
+      user.telegram = tgHandle
+      changed = true
+    }
+    if (data.avatar && !user.avatar) {
+      user.avatar = data.avatar
+      changed = true
+    }
+    if (changed) writeDbFile(db)
+    return { user, created: false }
+  }
+
+  const settings = getPlatformSettings()
+  if (!settings.allowRegistrations) {
+    return { error: 'Hozircha yangi ro‘yxatdan o‘tish vaqtincha yopilgan', status: 403 }
+  }
+
+  const baseUsername = data.username ? data.username : `tg_${cleanTgId}`
+  const username = generateUniqueUsername(baseUsername)
+  const syntheticEmail = `tg_${cleanTgId}@telegram.swaply.local`
+  const nextId = db.users.length > 0 ? Math.max(...db.users.map((u) => u.id)) + 1 : 1
+
+  const newUser: User = {
+    id: nextId,
+    name: (data.name || data.username || `Telegram ${cleanTgId}`).trim().slice(0, 60),
+    username,
+    email: syntheticEmail,
+    password: data.fallbackPasswordHash,
+    gender: 'other',
+    role: username === 'amir' ? 'admin' : 'user',
+    avatar: data.avatar || '',
+    bio: '',
+    telegram: tgHandle || undefined,
+    telegramId: cleanTgId,
+    authProvider: 'telegram',
+    coins: settings.signupBonusCoins ?? 5,
+    createdAt: new Date().toISOString(),
+  }
+  db.users.push(newUser)
+  writeDbFile(db)
+  return { user: newUser, created: true }
 }
 
 export function updateUser(
@@ -3728,4 +3911,198 @@ export function clearAssistantHistory(userId: number) {
   if (!Array.isArray(db.assistantMessages)) return
   db.assistantMessages = db.assistantMessages.filter((m) => m.userId !== userId)
   writeDbFile(db)
+}
+
+// ---------------- OAUTH (GOOGLE & TELEGRAM) SOZLAMALARI ----------------
+export function getDbOAuthSettings(): OAuthSettings | null {
+  const row = sqlOne<Record<string, unknown>>('SELECT * FROM oauth_settings WHERE id = 1')
+  if (!row) return null
+  return {
+    googleEnabled: Boolean(row.google_enabled),
+    googleClientId: String(row.google_client_id || ''),
+    googleClientSecret: String(row.google_client_secret || ''),
+    telegramEnabled: Boolean(row.telegram_enabled),
+    telegramBotUsername: String(row.telegram_bot_username || ''),
+    telegramBotToken: String(row.telegram_bot_token || ''),
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  }
+}
+
+export function getResolvedOAuthConfig(): {
+  google: { enabled: boolean; clientId: string; clientSecret: string; source: 'db' | 'env' | 'none' }
+  telegram: { enabled: boolean; botUsername: string; botToken: string; botId: string; source: 'db' | 'env' | 'none' }
+} {
+  const dbCfg = getDbOAuthSettings()
+
+  const envGoogleId = (process.env.GOOGLE_CLIENT_ID || '').trim()
+  const envGoogleSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+  const useDbGoogle = Boolean(dbCfg && dbCfg.googleEnabled && dbCfg.googleClientId && dbCfg.googleClientSecret)
+  const useEnvGoogle = Boolean(
+    !useDbGoogle &&
+      envGoogleId &&
+      envGoogleSecret &&
+      !(dbCfg && dbCfg.googleClientId && !dbCfg.googleEnabled)
+  )
+
+  const google = useDbGoogle
+    ? {
+        enabled: true,
+        clientId: dbCfg!.googleClientId.trim(),
+        clientSecret: dbCfg!.googleClientSecret.trim(),
+        source: 'db' as const,
+      }
+    : useEnvGoogle
+      ? {
+          enabled: true,
+          clientId: envGoogleId,
+          clientSecret: envGoogleSecret,
+          source: 'env' as const,
+        }
+      : { enabled: false, clientId: '', clientSecret: '', source: 'none' as const }
+
+  const envTgUser = (process.env.TELEGRAM_BOT_USERNAME || process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || '')
+    .trim()
+    .replace(/^@/, '')
+  const envTgToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim()
+  const useDbTg = Boolean(dbCfg && dbCfg.telegramEnabled && dbCfg.telegramBotUsername && dbCfg.telegramBotToken)
+  const useEnvTg = Boolean(
+    !useDbTg &&
+      envTgUser &&
+      envTgToken &&
+      !(dbCfg && dbCfg.telegramBotUsername && !dbCfg.telegramEnabled)
+  )
+
+  const rawTgToken = useDbTg ? dbCfg!.telegramBotToken.trim() : useEnvTg ? envTgToken : ''
+  const rawTgUsername = useDbTg
+    ? dbCfg!.telegramBotUsername.trim().replace(/^@/, '')
+    : useEnvTg
+      ? envTgUser
+      : ''
+  const botId = rawTgToken.includes(':') ? rawTgToken.split(':')[0].trim() : ''
+
+  const telegram =
+    rawTgUsername && rawTgToken && /^\d+$/.test(botId)
+      ? {
+          enabled: true,
+          botUsername: rawTgUsername,
+          botToken: rawTgToken,
+          botId,
+          source: useDbTg ? ('db' as const) : ('env' as const),
+        }
+      : { enabled: false, botUsername: '', botToken: '', botId: '', source: 'none' as const }
+
+  return { google, telegram }
+}
+
+export function getPublicOAuthProviders() {
+  const cfg = getResolvedOAuthConfig()
+  return {
+    google: { enabled: cfg.google.enabled },
+    telegram: {
+      enabled: cfg.telegram.enabled,
+      botUsername: cfg.telegram.botUsername,
+      botId: cfg.telegram.botId,
+    },
+  }
+}
+
+export function getMaskedOAuthSettings() {
+  const dbCfg = getDbOAuthSettings()
+  const resolved = getResolvedOAuthConfig()
+  const envGoogleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+  const envTelegramConfigured = Boolean(
+    (process.env.TELEGRAM_BOT_USERNAME || process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME) &&
+      process.env.TELEGRAM_BOT_TOKEN
+  )
+
+  return {
+    envGoogleConfigured,
+    envTelegramConfigured,
+    googleEnabled: dbCfg ? dbCfg.googleEnabled : envGoogleConfigured,
+    googleClientId: dbCfg?.googleClientId || process.env.GOOGLE_CLIENT_ID || '',
+    hasGoogleSecret: Boolean(dbCfg?.googleClientSecret || process.env.GOOGLE_CLIENT_SECRET),
+    telegramEnabled: dbCfg ? dbCfg.telegramEnabled : envTelegramConfigured,
+    telegramBotUsername:
+      dbCfg?.telegramBotUsername ||
+      (process.env.TELEGRAM_BOT_USERNAME || process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || '').replace(/^@/, ''),
+    hasTelegramToken: Boolean(dbCfg?.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN),
+    effectiveGoogleActive: resolved.google.enabled,
+    effectiveTelegramActive: resolved.telegram.enabled,
+    updatedAt: dbCfg?.updatedAt,
+  }
+}
+
+export function saveOAuthSettings(
+  data: {
+    googleEnabled: boolean
+    googleClientId: string
+    googleClientSecret?: string
+    telegramEnabled: boolean
+    telegramBotUsername: string
+    telegramBotToken?: string
+  },
+  actor: { id: number; username: string; role?: UserRole }
+): { success: boolean; error?: string } {
+  const db = ensureDbFile()
+  const existing = getDbOAuthSettings()
+
+  const nextGoogleId = data.googleClientId.trim()
+  const nextGoogleSecret =
+    data.googleClientSecret && data.googleClientSecret.trim()
+      ? data.googleClientSecret.trim()
+      : existing?.googleClientSecret || process.env.GOOGLE_CLIENT_SECRET || ''
+
+  const nextTgUser = data.telegramBotUsername.trim().replace(/^@/, '')
+  const nextTgToken =
+    data.telegramBotToken && data.telegramBotToken.trim()
+      ? data.telegramBotToken.trim()
+      : existing?.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || ''
+
+  if (data.googleEnabled && (!nextGoogleId || !nextGoogleSecret)) {
+    return {
+      success: false,
+      error: 'Google kirishni yoqish uchun Client ID va Client Secret majburiy',
+    }
+  }
+
+  if (data.telegramEnabled) {
+    if (!nextTgUser || !nextTgToken) {
+      return {
+        success: false,
+        error: 'Telegram kirishni yoqish uchun Bot Username va Bot Token majburiy',
+      }
+    }
+    if (!/^\d+:[\w-]+$/.test(nextTgToken)) {
+      return {
+        success: false,
+        error: 'Telegram Bot Token formati noto‘g‘ri (masalan: 123456789:ABCdef...)',
+      }
+    }
+  }
+
+  const now = new Date().toISOString()
+  sqlExec(
+    `INSERT OR REPLACE INTO oauth_settings (id, google_enabled, google_client_id, google_client_secret, telegram_enabled, telegram_bot_username, telegram_bot_token, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      data.googleEnabled ? 1 : 0,
+      nextGoogleId,
+      nextGoogleSecret,
+      data.telegramEnabled ? 1 : 0,
+      nextTgUser,
+      nextTgToken,
+      now,
+    ]
+  )
+  persistSqlDb()
+
+  pushAdminLog(
+    db,
+    actor,
+    'OAuth sozlamalari yangilandi',
+    'Google / Telegram',
+    `Google: ${data.googleEnabled ? 'Faol' : 'O‘chiq'}, Telegram: ${data.telegramEnabled ? 'Faol' : 'O‘chiq'}`
+  )
+  writeDbFile(db)
+  return { success: true }
 }

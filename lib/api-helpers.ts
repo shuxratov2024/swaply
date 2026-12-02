@@ -76,22 +76,28 @@ export function applyRateLimit(
   return null
 }
 
-export function setSessionCookie(response: NextResponse, token: string): NextResponse {
+import { isHttpsRequest } from '@/lib/oauth'
+
+export function setSessionCookie(
+  response: NextResponse,
+  token: string,
+  request?: NextRequest
+): NextResponse {
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(request),
     path: '/',
     maxAge: SESSION_MAX_AGE_SEC,
   })
   return response
 }
 
-export function clearSessionCookie(response: NextResponse): NextResponse {
+export function clearSessionCookie(response: NextResponse, request?: NextRequest): NextResponse {
   response.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(request),
     path: '/',
     maxAge: 0,
   })
@@ -127,6 +133,7 @@ export function sanitizeUser(user: User) {
     unlockedOfferIds: user.unlockedOfferIds || [],
     favoriteOfferIds: user.favoriteOfferIds || [],
     hideExternalContacts: Boolean(user.hideExternalContacts),
+    authProvider: user.authProvider || 'email',
     lastClaimDate: user.lastClaimDate,
     createdAt: user.createdAt,
   }

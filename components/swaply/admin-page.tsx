@@ -20,6 +20,7 @@ import {
   Flag,
   HardDrive,
   History,
+  KeyRound,
   Layers,
   LayoutDashboard,
   Loader2,
@@ -52,6 +53,8 @@ import type {
   UserRole,
 } from './types'
 import { ConfirmActionModal } from './swaply-modals'
+
+const MAIN_SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
 
 export type AuthUser = {
   id: number
@@ -101,6 +104,7 @@ type AdminTab =
   | 'chat'
   | 'logs'
   | 'smtp'
+  | 'oauth'
   | 'system'
 
 const PAGE_SIZE = 12
@@ -224,6 +228,19 @@ export function AdminPage() {
       enabled: boolean
       updatedAt?: string
     }
+    oauth?: {
+      envGoogleConfigured: boolean
+      envTelegramConfigured: boolean
+      googleEnabled: boolean
+      googleClientId: string
+      hasGoogleSecret: boolean
+      telegramEnabled: boolean
+      telegramBotUsername: string
+      hasTelegramToken: boolean
+      effectiveGoogleActive: boolean
+      effectiveTelegramActive: boolean
+      updatedAt?: string
+    }
   } | null>(null)
 
   const [selectedInspectUserId, setSelectedInspectUserId] = useState<number | null>(null)
@@ -266,6 +283,14 @@ export function AdminPage() {
   const [smtpFrom, setSmtpFrom] = useState('')
   const [smtpEnabled, setSmtpEnabled] = useState(false)
   const [testEmailTo, setTestEmailTo] = useState('')
+
+  // OAuth (Google & Telegram) state
+  const [googleEnabled, setGoogleEnabled] = useState(false)
+  const [googleClientId, setGoogleClientId] = useState('')
+  const [googleClientSecret, setGoogleClientSecret] = useState('')
+  const [telegramEnabled, setTelegramEnabled] = useState(false)
+  const [telegramBotUsername, setTelegramBotUsername] = useState('')
+  const [telegramBotToken, setTelegramBotToken] = useState('')
 
   // Platform settings & broadcast state
   const [announcementEnabled, setAnnouncementEnabled] = useState(false)
@@ -391,6 +416,12 @@ export function AdminPage() {
         setSmtpUser(data.smtp.user || '')
         setSmtpFrom(data.smtp.from || '')
         setSmtpEnabled(Boolean(data.smtp.enabled))
+      }
+      if (data.oauth) {
+        setGoogleEnabled(Boolean(data.oauth.googleEnabled))
+        setGoogleClientId(data.oauth.googleClientId || '')
+        setTelegramEnabled(Boolean(data.oauth.telegramEnabled))
+        setTelegramBotUsername(data.oauth.telegramBotUsername || '')
       }
       if (data.platformSettings) {
         setAnnouncementEnabled(Boolean(data.platformSettings.announcementEnabled))
@@ -691,9 +722,9 @@ export function AdminPage() {
           </form>
 
           <div className="admin-auth-back">
-            <Link className="admin-back-link" href="/">
+            <a className="admin-back-link" href={MAIN_SITE_URL}>
               <ArrowLeft size={14} /> Bosh sahifaga qaytish
-            </Link>
+            </a>
           </div>
         </div>
       </div>
@@ -750,6 +781,17 @@ export function AdminPage() {
       icon: Mail,
       badge: adminData?.smtp?.enabled || adminData?.smtp?.resendConfigured ? 'ON' : 'OFF',
       alert: !(adminData?.smtp?.enabled || adminData?.smtp?.resendConfigured),
+      adminOnly: true,
+    },
+    {
+      id: 'oauth',
+      group: 'system',
+      label: 'Google & Telegram',
+      icon: KeyRound,
+      badge:
+        adminData?.oauth?.effectiveGoogleActive || adminData?.oauth?.effectiveTelegramActive
+          ? 'ON'
+          : 'OFF',
       adminOnly: true,
     },
     {
@@ -879,10 +921,10 @@ export function AdminPage() {
           </nav>
 
           <div className="admin-sidebar-foot">
-            <Link className="admin-nav-item" href="/" title="Asosiy sayt">
+            <a className="admin-nav-item" href={MAIN_SITE_URL} title="Asosiy sayt">
               <ArrowLeft size={15} />
               {!sidebarCollapsed && <span className="admin-nav-label">Asosiy sayt</span>}
-            </Link>
+            </a>
             <button
               className="admin-nav-item is-danger"
               onClick={() => {
@@ -2442,6 +2484,134 @@ export function AdminPage() {
                       <button className="button button-primary" disabled={actionBusy} type="submit">
                         Yuborish
                       </button>
+                    </form>
+                  </section>
+                </div>
+              )}
+
+              {tab === 'oauth' && adminData && isMainAdmin && (
+                <div className="admin-payments-layout">
+                  <section className="admin-panel-card surface-card">
+                    <div
+                      className="panel-card-header"
+                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}
+                    >
+                      <h3>
+                        <KeyRound size={16} /> Google va Telegram orqali kirish (OAuth)
+                      </h3>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <span className={`tx-status ${adminData.oauth?.effectiveGoogleActive ? 'completed' : 'pending'}`}>
+                          Google: {adminData.oauth?.effectiveGoogleActive ? 'Faol' : 'O‘chiq'}
+                        </span>
+                        <span className={`tx-status ${adminData.oauth?.effectiveTelegramActive ? 'completed' : 'pending'}`}>
+                          Telegram: {adminData.oauth?.effectiveTelegramActive ? 'Faol' : 'O‘chiq'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p style={{ fontSize: 12, color: 'rgb(232 220 196 / 72%)', margin: '0 0 14px', lineHeight: 1.55 }}>
+                      Google Cloud Console da Redirect URI sifatida:{' '}
+                      <code>{MAIN_SITE_URL}/api/auth/google/callback</code> ni kiriting. Telegram uchun{' '}
+                      <code>@BotFather</code> da <code>/setdomain</code> orqali domen manzilingizni bog‘lang.
+                    </p>
+
+                    <form
+                      className="create-user-grid"
+                      onSubmit={async (e) => {
+                        e.preventDefault()
+                        const ok = await postAdminAction(
+                          {
+                            action: 'saveOAuth',
+                            googleEnabled,
+                            googleClientId,
+                            googleClientSecret,
+                            telegramEnabled,
+                            telegramBotUsername,
+                            telegramBotToken,
+                          },
+                          'Google va Telegram kirish sozlamalari saqlandi'
+                        )
+                        if (ok) {
+                          setGoogleClientSecret('')
+                          setTelegramBotToken('')
+                        }
+                      }}
+                    >
+                      <div className="admin-field">
+                        <label>Google kirish holati</label>
+                        <select
+                          className="form-control form-select"
+                          onChange={(e) => setGoogleEnabled(e.target.value === 'on')}
+                          value={googleEnabled ? 'on' : 'off'}
+                        >
+                          <option value="on">Yoqilgan</option>
+                          <option value="off">O‘chirilgan</option>
+                        </select>
+                      </div>
+
+                      <div className="admin-field">
+                        <label>Google Client ID</label>
+                        <input
+                          className="form-control"
+                          onChange={(e) => setGoogleClientId(e.target.value)}
+                          placeholder="123456789-xxx.apps.googleusercontent.com"
+                          value={googleClientId}
+                        />
+                      </div>
+
+                      <div className="admin-field">
+                        <label>
+                          Google Client Secret {adminData.oauth?.hasGoogleSecret ? '(saqlangan)' : ''}
+                        </label>
+                        <input
+                          className="form-control"
+                          onChange={(e) => setGoogleClientSecret(e.target.value)}
+                          placeholder={adminData.oauth?.hasGoogleSecret ? 'Yangilash uchun kiriting' : 'GOCSPX-...'}
+                          type="password"
+                          value={googleClientSecret}
+                        />
+                      </div>
+
+                      <div className="admin-field">
+                        <label>Telegram kirish holati</label>
+                        <select
+                          className="form-control form-select"
+                          onChange={(e) => setTelegramEnabled(e.target.value === 'on')}
+                          value={telegramEnabled ? 'on' : 'off'}
+                        >
+                          <option value="on">Yoqilgan</option>
+                          <option value="off">O‘chirilgan</option>
+                        </select>
+                      </div>
+
+                      <div className="admin-field">
+                        <label>Telegram Bot Username (@ siz)</label>
+                        <input
+                          className="form-control"
+                          onChange={(e) => setTelegramBotUsername(e.target.value.replace(/^@/, ''))}
+                          placeholder="SwaplyAuthBot"
+                          value={telegramBotUsername}
+                        />
+                      </div>
+
+                      <div className="admin-field">
+                        <label>
+                          Telegram Bot Token {adminData.oauth?.hasTelegramToken ? '(saqlangan)' : ''}
+                        </label>
+                        <input
+                          className="form-control"
+                          onChange={(e) => setTelegramBotToken(e.target.value)}
+                          placeholder={adminData.oauth?.hasTelegramToken ? 'Yangilash uchun kiriting' : '123456789:ABCdef...'}
+                          type="password"
+                          value={telegramBotToken}
+                        />
+                      </div>
+
+                      <div className="admin-field" style={{ justifyContent: 'flex-end' }}>
+                        <button className="button button-primary" disabled={actionBusy} type="submit">
+                          {actionBusy ? <Loader2 className="spin-icon" size={14} /> : 'OAuth sozlamalarini saqlash'}
+                        </button>
+                      </div>
                     </form>
                   </section>
                 </div>

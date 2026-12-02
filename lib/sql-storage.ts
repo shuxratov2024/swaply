@@ -32,7 +32,7 @@ export const SQLITE_FILE = process.env.SWAPLY_DB_PATH
 
 export const LEGACY_JSON_FILE = path.join(DATA_DIR, 'swaply.json')
 
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 const globalForSql = globalThis as unknown as {
   __swaplySqlDb?: SqlDatabase
@@ -63,6 +63,9 @@ CREATE TABLE IF NOT EXISTS users (
   unlocked_offer_ids TEXT DEFAULT '[]',
   favorite_offer_ids TEXT DEFAULT '[]',
   hide_external_contacts INTEGER DEFAULT 0,
+  google_id TEXT DEFAULT '',
+  telegram_id TEXT DEFAULT '',
+  auth_provider TEXT DEFAULT 'email',
   last_claim_date TEXT DEFAULT NULL,
   created_at TEXT NOT NULL
 );
@@ -183,6 +186,17 @@ CREATE TABLE IF NOT EXISTS smtp_settings (
   updated_at TEXT DEFAULT NULL
 );
 
+CREATE TABLE IF NOT EXISTS oauth_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  google_enabled INTEGER DEFAULT 0,
+  google_client_id TEXT DEFAULT '',
+  google_client_secret TEXT DEFAULT '',
+  telegram_enabled INTEGER DEFAULT 0,
+  telegram_bot_username TEXT DEFAULT '',
+  telegram_bot_token TEXT DEFAULT '',
+  updated_at TEXT DEFAULT NULL
+);
+
 CREATE TABLE IF NOT EXISTS platform_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   announcement_enabled INTEGER DEFAULT 0,
@@ -298,6 +312,11 @@ function initSchema(db: SqlDatabase) {
     "ALTER TABLE offers ADD COLUMN updated_at TEXT DEFAULT NULL",
     "ALTER TABLE users ADD COLUMN favorite_offer_ids TEXT DEFAULT '[]'",
     "ALTER TABLE users ADD COLUMN hide_external_contacts INTEGER DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN google_id TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN telegram_id TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'email'",
+    "CREATE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id)",
+    "CREATE INDEX IF NOT EXISTS idx_users_telegram_id ON users(telegram_id)",
   ]
   for (const alter of safeAlters) {
     try {

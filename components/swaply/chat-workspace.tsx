@@ -179,7 +179,7 @@ export function ChatWorkspace() {
     connect,
   } = useSocket()
 
-  // Load saved user & locale
+  // Load saved user, cookie OAuth session, Telegram hash result & locale
   useEffect(() => {
     try {
       const savedLocale = localStorage.getItem('swaply_locale')
@@ -191,9 +191,65 @@ export function ChatWorkspace() {
       if (savedUser && savedToken) {
         setAuthUser(JSON.parse(savedUser))
       }
-    } catch {}
-    setAuthChecked(true)
-  }, [])
+
+      const hash = window.location.hash || ''
+      if (hash.startsWith('#tgAuthResult=')) {
+        const encoded = hash.slice('#tgAuthResult='.length)
+        window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
+        const decoded = JSON.parse(atob(decodeURIComponent(encoded))) as Record<string, unknown>
+        fetch('/api/auth/telegram', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(decoded),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.user && data?.token) {
+              localStorage.setItem('swaply_token', data.token)
+              localStorage.setItem('swaply_user', JSON.stringify(data.user))
+              setAuthUser(data.user)
+              window.dispatchEvent(new Event('swaply-auth-changed'))
+              connect()
+            }
+          })
+          .catch(() => {})
+          .finally(() => setAuthChecked(true))
+        return
+      }
+
+      const urlParams = new URLSearchParams(window.location.search)
+      if (urlParams.has('authSuccess') || urlParams.has('authError')) {
+        urlParams.delete('authSuccess')
+        urlParams.delete('authError')
+        const cleanQs = urlParams.toString()
+        window.history.replaceState(
+          {},
+          '',
+          `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ''}${window.location.hash}`
+        )
+      }
+
+      fetch('/api/auth/me', {
+        headers: savedToken ? { Authorization: `Bearer ${savedToken}` } : {},
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.user) {
+            if (data.token) localStorage.setItem('swaply_token', data.token)
+            localStorage.setItem('swaply_user', JSON.stringify(data.user))
+            setAuthUser(data.user)
+            if (!savedToken && data.token) {
+              window.dispatchEvent(new Event('swaply-auth-changed'))
+              connect()
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => setAuthChecked(true))
+    } catch {
+      setAuthChecked(true)
+    }
+  }, [connect])
 
   useEffect(() => {
     if (initialConvParam) {

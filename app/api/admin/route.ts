@@ -34,6 +34,8 @@ import {
   deletePromoCode,
   getMaskedSmtpSettings,
   saveSmtpSettings,
+  getMaskedOAuthSettings,
+  saveOAuthSettings,
   type UserRole,
   type SwapRequest,
 } from '@/lib/db'
@@ -74,6 +76,7 @@ export async function GET(request: NextRequest) {
     const platformSettings = getPlatformSettings()
     const diagnostics = getSystemDiagnostics()
     const smtp = isAdminUser(staffAuth.user) ? getMaskedSmtpSettings() : undefined
+    const oauth = isAdminUser(staffAuth.user) ? getMaskedOAuthSettings() : undefined
 
     return NextResponse.json(
       {
@@ -90,6 +93,7 @@ export async function GET(request: NextRequest) {
         platformSettings,
         diagnostics,
         ...(smtp ? { smtp } : {}),
+        ...(oauth ? { oauth } : {}),
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     )
@@ -382,6 +386,30 @@ export async function POST(request: NextRequest) {
         success: true,
         message: `Test xabar ${targetEmail} manziliga yuborildi!`,
       })
+    }
+
+    if (action === 'saveOAuth') {
+      const {
+        googleEnabled,
+        googleClientId,
+        googleClientSecret,
+        telegramEnabled,
+        telegramBotUsername,
+        telegramBotToken,
+      } = parsed.data
+      const result = saveOAuthSettings(
+        {
+          googleEnabled: Boolean(googleEnabled),
+          googleClientId: typeof googleClientId === 'string' ? googleClientId : '',
+          googleClientSecret: typeof googleClientSecret === 'string' ? googleClientSecret : undefined,
+          telegramEnabled: Boolean(telegramEnabled),
+          telegramBotUsername: typeof telegramBotUsername === 'string' ? telegramBotUsername : '',
+          telegramBotToken: typeof telegramBotToken === 'string' ? telegramBotToken : undefined,
+        },
+        actor
+      )
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json({ success: true, oauth: getMaskedOAuthSettings() })
     }
 
     if (action === 'savePlatformSettings') {

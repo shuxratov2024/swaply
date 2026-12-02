@@ -25,6 +25,8 @@ import type { AppNotification, Locale, MemberUser, UserRole } from './types'
 import { copy } from './translations'
 import { useSocket } from './socket-context'
 
+const ADMIN_URL = (process.env.NEXT_PUBLIC_ADMIN_URL || 'https://admin.swaply.uz').replace(/\/$/, '')
+
 export function Topbar({
   coins,
   claimed,
@@ -79,10 +81,12 @@ export function Topbar({
   const [showDropdown, setShowDropdown] = useState(false)
   const [showNotifs, setShowNotifs] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
   const accountRef = useRef<HTMLDivElement>(null)
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null)
 
   const isStaff = role === 'admin' || role === 'supporter'
 
@@ -165,7 +169,10 @@ export function Topbar({
           <span className="brand-tag">{text.skillBarter}</span>
         </a>
 
-        <div className="header-user-search-wrap" ref={dropdownRef}>
+        <div
+          className={`header-user-search-wrap ${mobileSearchOpen ? 'is-mobile-open' : ''}`}
+          ref={dropdownRef}
+        >
           <div className="header-search-input-box">
             <Search className="header-search-icon" size={14} />
             <input
@@ -175,20 +182,22 @@ export function Topbar({
                 if (searchResults.length > 0) setShowDropdown(true)
               }}
               placeholder="A’zo qidirish (@username, Ism)..."
+              ref={mobileSearchInputRef}
               type="text"
               value={headerSearch}
             />
-            {headerSearch && (
+            {(headerSearch || mobileSearchOpen) && (
               <button
-                aria-label="Qidiruvni tozalash"
+                aria-label="Qidiruvni yopish"
                 className="header-clear-search"
                 onClick={() => {
                   setHeaderSearch('')
                   setShowDropdown(false)
+                  setMobileSearchOpen(false)
                 }}
                 type="button"
               >
-                <X size={12} />
+                <X size={13} />
               </button>
             )}
           </div>
@@ -243,6 +252,25 @@ export function Topbar({
         </div>
 
         <div className="topbar-actions">
+          <button
+            aria-expanded={mobileSearchOpen}
+            aria-label="A’zo qidirish"
+            className={`topbar-icon-pill mobile-search-toggle ${mobileSearchOpen ? 'is-active' : ''}`}
+            onClick={() => {
+              setMobileSearchOpen((prev) => {
+                const next = !prev
+                if (next) {
+                  window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40)
+                }
+                return next
+              })
+            }}
+            title="A’zo qidirish"
+            type="button"
+          >
+            <Search size={14} />
+          </button>
+
           {isLoggedIn && (
             <Link
               aria-label="Swaply Chat"
@@ -344,11 +372,19 @@ export function Topbar({
             </div>
           )}
 
-          <button className="button button-primary nav-add" onClick={onAdd} type="button">
+          <button
+            className={`button button-primary nav-add ${!isLoggedIn ? 'nav-add-guest' : ''}`}
+            onClick={onAdd}
+            type="button"
+          >
             <Plus aria-hidden="true" size={15} /> {text.addOffer}
           </button>
 
-          <div aria-label={text.language} className="language-switcher" role="group">
+          <div
+            aria-label={text.language}
+            className={`language-switcher ${isLoggedIn ? 'language-switcher-auth' : ''}`}
+            role="group"
+          >
             <Globe2 aria-hidden="true" size={14} />
             {(['UZ', 'RU', 'EN'] as Locale[]).map((option) => (
               <button
@@ -435,15 +471,31 @@ export function Topbar({
                   )}
 
                   {isStaff && (
-                    <Link
+                    <a
                       className="account-menu-item"
-                      href="/admin"
+                      href={ADMIN_URL}
                       onClick={() => setShowAccountMenu(false)}
                     >
                       <Shield size={14} />
                       <span>Admin Console</span>
-                    </Link>
+                    </a>
                   )}
+
+                  <div className="account-menu-lang-row">
+                    <span>Til:</span>
+                    <div>
+                      {(['UZ', 'RU', 'EN'] as Locale[]).map((option) => (
+                        <button
+                          className={locale === option ? 'is-active' : ''}
+                          key={option}
+                          onClick={() => onLocaleChange(option)}
+                          type="button"
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
                   <div className="account-menu-divider" />
 
@@ -474,7 +526,8 @@ export function Topbar({
                 type="button"
               >
                 <UserPlus aria-hidden="true" size={13} />
-                <span>Ro‘yxatdan o‘tish</span>
+                <span className="signup-cta-full">Ro‘yxatdan o‘tish</span>
+                <span className="signup-cta-short">Qo‘shilish</span>
               </button>
             </div>
           )}

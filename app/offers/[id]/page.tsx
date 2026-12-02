@@ -65,7 +65,7 @@ export default async function OfferDetailPage({
   return (
     <div className="detail-page-shell">
       <script
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         type="application/ld+json"
       />
       <div className="detail-card surface-card">

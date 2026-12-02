@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
       token,
       user: sanitizeUser(user),
     })
-    return setSessionCookie(res, token)
+    return setSessionCookie(res, token, request)
   } catch (error) {
     console.error('Login error:', error)
     return NextResponse.json(

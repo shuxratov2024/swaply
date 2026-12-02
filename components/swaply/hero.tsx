@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowDown, ArrowLeftRight, ArrowUpRight, Check, Coins, Search, Sparkles, UsersRound, Zap } from 'lucide-react'
-import type { Locale, PlatformStats } from './types'
+import type { Locale, MemberUser, PlatformStats } from './types'
 import { copy } from './translations'
 import { CATEGORIES, type Category } from '@/lib/categories'
 
@@ -11,6 +11,7 @@ export function Hero({
   search,
   coinsClaimed,
   platformStats,
+  members = [],
   onCategoryChange,
   onSearchChange,
   onClaim,
@@ -21,6 +22,7 @@ export function Hero({
   search: string
   coinsClaimed: boolean
   platformStats?: PlatformStats
+  members?: MemberUser[]
   onCategoryChange: (category: string) => void
   onSearchChange: (search: string) => void
   onClaim: () => void
@@ -30,8 +32,12 @@ export function Hero({
   const categoryKeys: Record<Locale, keyof Category> = { UZ: 'uz', RU: 'ru', EN: 'en' }
   const categories = CATEGORIES.map((c) => c[categoryKeys[locale]])
 
-  const membersDisplay = platformStats ? String(platformStats.totalMembers) : '0'
+  const totalMembersCount = platformStats ? platformStats.totalMembers : members.length
+  const membersDisplay = String(totalMembersCount)
   const swapsDisplay = platformStats ? String(platformStats.completedSwaps) : '0'
+  const shownMembers = members.slice(0, 4)
+  const extraMembersCount = Math.max(0, totalMembersCount - shownMembers.length)
+  const demoBadgeLabel = locale === 'RU' ? 'Пример' : locale === 'EN' ? 'Example' : 'Namuna'
 
   return (
     <section aria-labelledby="hero-title" className="hero-grid" id="top">
@@ -91,6 +97,7 @@ export function Hero({
         </div>
 
         <div aria-label="Bir-birini to‘ldiradigan ko‘nikmalar" className="hero-art" id="how-it-works" role="img">
+          <span className="orbit-demo-tag">{demoBadgeLabel}</span>
           <div className="art-orbit orbit-one" />
           <div className="art-orbit orbit-two" />
           <div className="art-center-mark">
@@ -131,21 +138,28 @@ export function Hero({
           <p className="community-number tabular-nums">{membersDisplay}</p>
           <p className="community-label">{text.members}</p>
           <div className="avatar-stack" aria-label="Swaply a’zolari">
-            {[
-              'photo-1534528741775-53994a69daeb',
-              'photo-1500648767791-00dcc994a43e',
-              'photo-1531123897727-8f129e1688ce',
-              'photo-1506794778202-cad84cf45f1d',
-            ].map((photo, index) => (
+            {shownMembers.length > 0 ? (
+              shownMembers.map((member, index) => (
+                <img
+                  alt={member.name}
+                  className="stacked-avatar"
+                  key={member.id}
+                  onError={(e) => {
+                    e.currentTarget.src = '/placeholder-user.jpg'
+                  }}
+                  src={member.avatar || '/placeholder-user.jpg'}
+                  style={{ zIndex: 4 - index }}
+                />
+              ))
+            ) : (
               <img
-                alt=""
+                alt="Swaply a’zosi"
                 className="stacked-avatar"
-                key={photo}
-                src={`https://images.unsplash.com/${photo}?auto=format&fit=crop&w=96&q=80`}
-                style={{ zIndex: 4 - index }}
+                src="/placeholder-user.jpg"
+                style={{ zIndex: 4 }}
               />
-            ))}
-            <span className="avatar-more">+{Math.max(0, (platformStats?.activeOffers ?? 6))}</span>
+            )}
+            {extraMembersCount > 0 && <span className="avatar-more">+{extraMembersCount}</span>}
           </div>
           <div className="community-footer">
             <span>{platformStats?.activeOffers ?? 0} {text.activeOffers}</span>

@@ -6,5 +6,5 @@ export async function POST(request: NextRequest) {
   if (rl) return rl
 
   const res = NextResponse.json({ success: true, message: 'Tizimdan chiqildi' })
-  return clearSessionCookie(res)
+  return clearSessionCookie(res, request)
 }

@@ -24,7 +24,7 @@ export default function PrivacyPage() {
         <section className="legal-section">
           <h2>1. Qanday ma’lumotlar yig‘iladi</h2>
           <p>
-            Ro‘yxatdan o‘tish va xizmatdan foydalanish jarayonida ismingiz, username, elektron pochta manzilingiz, shuningdek o‘zingiz ixtiyoriy ravishda kiritgan ko‘nikmalar va aloqa vositalaringiz saqlanadi.
+            Ro‘yxatdan o‘tish va xizmatdan foydalanish jarayonida ismingiz, username, elektron pochta manzilingiz (yoki Google/Telegram hisobingiz identifikatori), shuningdek o‘zingiz ixtiyoriy ravishda kiritgan ko‘nikmalar, jins (faqat qidiruv filtri uchun ixtiyoriy) va aloqa vositalaringiz saqlanadi. Jins maydonini ro‘yxatdan o‘tishda ko‘rsatmasligingiz yoki istalgan vaqtda profil sozlamalaridan o‘zgartirishingiz mumkin.
           </p>
         </section>
 
@@ -45,7 +45,7 @@ export default function PrivacyPage() {
         <section className="legal-section">
           <h2>4. Murojaat</h2>
           <p>
-            Shaxsiy ma’lumotlaringizni o‘chirish yoki tahrirlash bo‘yicha savollar uchun <a href="mailto:swaplyuz@google.com">swaplyuz@google.com</a> manziliga murojaat qiling.
+            Shaxsiy ma’lumotlaringizni o‘chirish yoki tahrirlash bo‘yicha savollar uchun <a href="mailto:info@swaply.uz">info@swaply.uz</a> manziliga murojaat qiling.
           </p>
         </section>
       </div>

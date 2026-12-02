@@ -43,6 +43,12 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanEmail = email.toLowerCase().trim()
+    if (cleanEmail.endsWith('.swaply.local')) {
+      return NextResponse.json(
+        { error: 'Bu hisob Telegram orqali ulangan. Telegram tugmasi orqali kiring.' },
+        { status: 400 }
+      )
+    }
     const cleanPurpose: 'login' | 'register' | 'reset' =
       purpose === 'register' ? 'register' : purpose === 'reset' ? 'reset' : 'login'
 
@@ -146,7 +152,7 @@ export async function POST(request: NextRequest) {
         token,
         user: sanitizeUser(user),
       })
-      return setSessionCookie(res, token)
+      return setSessionCookie(res, token, request)
     }
 
     return NextResponse.json({ error: 'Noma’lum OTP amali' }, { status: 400 })
