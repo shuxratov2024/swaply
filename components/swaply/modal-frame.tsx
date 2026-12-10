@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 export function ModalFrame({
@@ -17,6 +17,30 @@ export function ModalFrame({
   size?: 'normal' | 'wide' | 'narrow'
 }) {
   const dialogRef = useRef<HTMLElement>(null)
+  const onCloseRef = useRef(onClose)
+  const closeTimerRef = useRef<number | null>(null)
+  const [closing, setClosing] = useState(false)
+
+  // Ota komponent har renderda yangi onClose funksiyasini beradi. Uni ref'da saqlaymiz,
+  // aks holda quyidagi effekt har renderda qayta ishlab, fokusni birinchi maydonga
+  // sakratib yuborardi (yozish paytida kursor yo'qolardi).
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  const requestClose = useCallback(() => {
+    if (closeTimerRef.current !== null) return
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (reduceMotion) {
+      onCloseRef.current()
+      return
+    }
+    setClosing(true)
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      onCloseRef.current()
+    }, 170)
+  }, [])
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null
@@ -27,7 +51,7 @@ export function ModalFrame({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose()
+        requestClose()
         return
       }
       if (event.key !== 'Tab') return
@@ -48,11 +72,18 @@ export function ModalFrame({
       document.body.style.overflow = previousOverflow
       previousFocus?.focus()
       window.removeEventListener('keydown', onKeyDown)
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
     }
-  }, [onClose])
+  }, [requestClose])
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div
+      className={`modal-backdrop ${closing ? 'modal-closing' : ''}`}
+      onMouseDown={(event) => event.target === event.currentTarget && requestClose()}
+    >
       <section
         aria-modal="true"
         aria-labelledby="modal-title"
@@ -66,7 +97,7 @@ export function ModalFrame({
             <h2 id="modal-title">{title}</h2>
             {description && <p id="modal-description">{description}</p>}
           </div>
-          <button aria-label="Oynani yopish" className="icon-button" onClick={onClose} type="button">
+          <button aria-label="Oynani yopish" className="icon-button" onClick={requestClose} type="button">
             <X aria-hidden="true" size={18} />
           </button>
         </div>

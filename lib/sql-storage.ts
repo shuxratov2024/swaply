@@ -41,6 +41,7 @@ const globalForSql = globalThis as unknown as {
   __swaplySqlSchemaVersion?: number
   __swaplyMigratedFromJson?: boolean
   __swaplySqlFileMtimeMs?: number
+  __swaplySqlGeneration?: number
 }
 
 const SCHEMA_SQL = `
@@ -380,6 +381,7 @@ export async function initSqlEngine(): Promise<SqlDatabase> {
 
     initSchema(db)
     globalForSql.__swaplySqlDb = db
+    globalForSql.__swaplySqlGeneration = (globalForSql.__swaplySqlGeneration ?? 0) + 1
     globalForSql.__swaplySqlSchemaReady = true
     globalForSql.__swaplySqlSchemaVersion = SCHEMA_VERSION
     globalForSql.__swaplySqlFileMtimeMs = readSqliteMtimeMs()
@@ -394,6 +396,14 @@ export function getSqlDb(): SqlDatabase {
     throw new Error('SQLite database hali ishga tushmagan. Avval await ensureDbReady() chaqiring.')
   }
   return globalForSql.__swaplySqlDb
+}
+
+/**
+ * Har safar baza diskdan qayta yuklanganda (masalan, boshqa jarayon yozganda) oshadi.
+ * Yuqori qatlamdagi keshlar shu raqam o'zgarsa eski nusxani tashlab yuborishi kerak.
+ */
+export function getSqlGeneration(): number {
+  return globalForSql.__swaplySqlGeneration ?? 0
 }
 
 export function isSqlDbReady(): boolean {

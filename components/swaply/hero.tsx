@@ -38,6 +38,11 @@ export function Hero({
   const shownMembers = members.slice(0, 4)
   const extraMembersCount = Math.max(0, totalMembersCount - shownMembers.length)
   const demoBadgeLabel = locale === 'RU' ? 'Пример' : locale === 'EN' ? 'Example' : 'Namuna'
+  const orbitText = {
+    UZ: { design: 'UI/UX dizayn', english: 'Ingliz tili', rate: '1 soat / 1 soat' },
+    RU: { design: 'UI/UX дизайн', english: 'Английский', rate: '1 час / 1 час' },
+    EN: { design: 'UI/UX design', english: 'English', rate: '1 hour / 1 hour' },
+  }[locale]
 
   return (
     <section aria-labelledby="hero-title" className="hero-grid" id="top">
@@ -109,7 +114,7 @@ export function Hero({
             </span>
             <span>
               <strong>Figma</strong>
-              <small>UI/UX dizayn</small>
+              <small>{orbitText.design}</small>
             </span>
           </div>
           <div className="skill-orbit-card orbit-card-bottom">
@@ -117,12 +122,12 @@ export function Hero({
               <Sparkles aria-hidden="true" size={14} />
             </span>
             <span>
-              <strong>Ingliz tili</strong>
+              <strong>{orbitText.english}</strong>
               <small>IELTS 8.0</small>
             </span>
           </div>
           <div className="art-caption">
-            <UsersRound aria-hidden="true" size={14} /> 1 soat / 1 soat
+            <UsersRound aria-hidden="true" size={14} /> {orbitText.rate}
           </div>
           <div className="art-floating-arrow">
             <ArrowDown aria-hidden="true" size={14} />

@@ -1,7 +1,9 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { SocketProvider } from '@/components/swaply/socket-context'
+import '@fontsource-variable/manrope'
 import './globals.css'
+import './polish.css'
 
 const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
 
@@ -93,7 +95,8 @@ export default function RootLayout({
     <html lang="uz" suppressHydrationWarning>
       <body className="antialiased" suppressHydrationWarning>
         <SocketProvider>{children}</SocketProvider>
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {/* Vercel Analytics faqat Vercel'da ishlaydi; boshqa serverda 404 va konsol xatosi beradi */}
+        {process.env.VERCEL === '1' && <Analytics />}
       </body>
     </html>
   )

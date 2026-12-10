@@ -1,6 +1,7 @@
 import fs from 'fs'
 import crypto from 'crypto'
 import { broadcastAll, sendToUser } from '@/lib/chat-bus'
+import { getServerSecret } from '@/lib/auth'
 import {
   clearAllCache,
   getCacheStats,
@@ -12,6 +13,7 @@ import {
   LEGACY_JSON_FILE,
   SQLITE_FILE,
   ensureDataDirectory,
+  getSqlGeneration,
   getSqlStorageMetrics,
   initSqlEngine,
   isSqlDbReady,
@@ -386,6 +388,7 @@ const DEFAULT_OFFERS: OfferItem[] = []
 // In-memory cache to avoid synchronous disk reads & JSON.parse on every API call
 let cachedDb: DatabaseSchema | null = null
 let cachedMtimeMs = 0
+let cachedGeneration = -1
 
 function normalizeDbData(data: DatabaseSchema): boolean {
   let modified = false
@@ -1118,6 +1121,7 @@ export async function ensureDbReady(): Promise<void> {
         writeSchemaToSql(legacyData)
         cachedDb = legacyData
         cachedMtimeMs = Date.now()
+        cachedGeneration = getSqlGeneration()
         console.info('[Swaply SQL] Legacy data/swaply.json SQLite bazasiga muvaffaqiyatli ko‘chirildi.')
         return
       } catch (err) {
@@ -1137,10 +1141,11 @@ export async function ensureDbReady(): Promise<void> {
     writeSchemaToSql(initialData)
     cachedDb = initialData
     cachedMtimeMs = Date.now()
+    cachedGeneration = getSqlGeneration()
     return
   }
 
-  if (!cachedDb) {
+  if (!cachedDb || cachedGeneration !== getSqlGeneration()) {
     ensureDbFile()
   }
 }
@@ -1149,6 +1154,7 @@ function writeDbFile(data: DatabaseSchema): void {
   writeSchemaToSql(data)
   cachedDb = data
   cachedMtimeMs = Date.now()
+  cachedGeneration = getSqlGeneration()
   invalidateCachePrefix('offers:')
   invalidateCachePrefix('users:')
   invalidateCachePrefix('stats:')
@@ -1160,7 +1166,7 @@ function ensureDbFile(): DatabaseSchema {
   if (!isSqlDbReady()) {
     throw new Error('SQLite bazasi hali ishga tushmagan. Avval await ensureDbReady() chaqiring.')
   }
-  if (cachedDb) {
+  if (cachedDb && cachedGeneration === getSqlGeneration()) {
     return cachedDb
   }
   const data = readSchemaFromSql()
@@ -1170,6 +1176,7 @@ function ensureDbFile(): DatabaseSchema {
   }
   cachedDb = data
   cachedMtimeMs = Date.now()
+  cachedGeneration = getSqlGeneration()
   return data
 }
 
@@ -1741,7 +1748,7 @@ export function sanitizeOfferForViewer(
 
 // 6-xonali Email OTP yaratish va tekshirish
 function hashOtpCode(email: string, purpose: string, code: string): string {
-  const secret = process.env.JWT_SECRET || 'swaply-otp-salt-2026'
+  const secret = getServerSecret()
   return crypto
     .createHmac('sha256', secret)
     .update(`${email.toLowerCase().trim()}:${purpose}:${code}`)
@@ -2489,6 +2496,10 @@ export function toggleUserFavorite(userId: number, offerId: string): { success: 
   if (!Array.isArray(user.favoriteOfferIds)) user.favoriteOfferIds = []
 
   const exists = user.favoriteOfferIds.includes(offerId)
+  // Mavjud bo'lmagan taklifni sevimlilarga qo'shib bo'lmaydi (olib tashlashga ruxsat bor)
+  if (!exists && !db.offers.some((o) => o.id === offerId)) {
+    return { success: false, favorites: user.favoriteOfferIds, added: false }
+  }
   if (exists) {
     user.favoriteOfferIds = user.favoriteOfferIds.filter((id) => id !== offerId)
   } else {

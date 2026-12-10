@@ -339,7 +339,8 @@ export function SwaplyApp({
       setShowScrollTop(window.scrollY > 420)
     }
     function handleEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && modal) {
+      // ModalFrame o'zi Escape'ni boshqaradi (yopilish animatsiyasi va onClose bilan)
+      if (e.key === 'Escape' && modal && !document.querySelector('.modal-panel[aria-modal="true"]')) {
         setModal(null)
       }
     }

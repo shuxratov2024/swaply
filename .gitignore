@@ -31,3 +31,10 @@ next-env.d.ts
 *.db
 *.db-wal
 *.db-shm
+
+# auto-generated server secret (never commit)
+/data/.jwt-secret
+/data/*.tmp
+/data/swaply.json
+/data/swaply.sqlite
+/data/*.sqlite
