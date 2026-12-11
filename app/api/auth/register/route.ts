@@ -7,6 +7,7 @@ import {
   isUsernameAvailable,
   createUser,
   verifyOtpChallenge,
+  recordUserLogin,
 } from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
@@ -132,6 +133,7 @@ export async function POST(request: NextRequest) {
       gender: gender === 'male' || gender === 'female' ? gender : 'other',
     })
 
+    recordUserLogin(newUser.id)
     const token = signToken({
       userId: newUser.id,
       email: newUser.email,

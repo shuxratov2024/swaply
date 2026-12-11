@@ -13,6 +13,7 @@ import {
   LEGACY_JSON_FILE,
   SQLITE_FILE,
   ensureDataDirectory,
+  getSqlDb,
   getSqlGeneration,
   getSqlStorageMetrics,
   initSqlEngine,
@@ -50,6 +51,11 @@ export type User = {
   telegramId?: string
   authProvider?: 'email' | 'google' | 'telegram'
   lastClaimDate?: string
+  banReason?: string
+  bannedUntil?: string
+  adminNote?: string
+  lastLoginAt?: string
+  sessionsRevokedAt?: string
   createdAt: string
 }
 
@@ -554,6 +560,11 @@ function readSchemaFromSql(): DatabaseSchema {
           ? r.auth_provider
           : 'email',
       lastClaimDate: r.last_claim_date ? String(r.last_claim_date) : undefined,
+      banReason: r.ban_reason ? String(r.ban_reason) : undefined,
+      bannedUntil: r.banned_until ? String(r.banned_until) : undefined,
+      adminNote: r.admin_note ? String(r.admin_note) : undefined,
+      lastLoginAt: r.last_login_at ? String(r.last_login_at) : undefined,
+      sessionsRevokedAt: r.sessions_revoked_at ? String(r.sessions_revoked_at) : undefined,
       createdAt: String(r.created_at || new Date().toISOString()),
     })
   )
@@ -818,8 +829,8 @@ function writeSchemaToSql(data: DatabaseSchema): void {
 
     for (const u of data.users || []) {
       db.run(
-        `INSERT INTO users (id, name, username, email, password, avatar, bio, gender, role, verified, banned, coins, phone, telegram, whatsapp, unlocked_offer_ids, favorite_offer_ids, hide_external_contacts, google_id, telegram_id, auth_provider, last_claim_date, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO users (id, name, username, email, password, avatar, bio, gender, role, verified, banned, coins, phone, telegram, whatsapp, unlocked_offer_ids, favorite_offer_ids, hide_external_contacts, google_id, telegram_id, auth_provider, last_claim_date, ban_reason, banned_until, admin_note, last_login_at, sessions_revoked_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           u.id,
           u.name,
@@ -843,6 +854,11 @@ function writeSchemaToSql(data: DatabaseSchema): void {
           u.telegramId || '',
           u.authProvider || 'email',
           u.lastClaimDate || null,
+          u.banReason || '',
+          u.bannedUntil || null,
+          u.adminNote || '',
+          u.lastLoginAt || null,
+          u.sessionsRevokedAt || null,
           u.createdAt || new Date().toISOString(),
         ]
       )
@@ -1173,6 +1189,7 @@ function ensureDbFile(): DatabaseSchema {
     throw new Error('SQLite bazasi hali ishga tushmagan. Avval await ensureDbReady() chaqiring.')
   }
   if (cachedDb && cachedGeneration === getSqlGeneration()) {
+    liftExpiredBans(cachedDb)
     return cachedDb
   }
   const data = readSchemaFromSql()
@@ -1183,7 +1200,30 @@ function ensureDbFile(): DatabaseSchema {
   cachedDb = data
   cachedMtimeMs = Date.now()
   cachedGeneration = getSqlGeneration()
+  liftExpiredBans(data)
   return data
+}
+
+let lastBanSweepAt = 0
+
+/** Muddatli bloklash tugagan foydalanuvchilarni avtomatik blokdan chiqaradi. */
+function liftExpiredBans(db: DatabaseSchema): void {
+  const now = Date.now()
+  if (now - lastBanSweepAt < 30_000) return
+  lastBanSweepAt = now
+  let changed = false
+  for (const u of db.users) {
+    if (u.banned && u.bannedUntil) {
+      const until = Date.parse(u.bannedUntil)
+      if (Number.isFinite(until) && until <= now) {
+        u.banned = false
+        u.bannedUntil = undefined
+        u.banReason = undefined
+        changed = true
+      }
+    }
+  }
+  if (changed) writeDbFile(db)
 }
 
 function getTodayTashkent(): string {
@@ -1548,8 +1588,8 @@ function pushAdminLog(
     details,
     createdAt: new Date().toISOString(),
   })
-  if (db.adminLogs.length > 300) {
-    db.adminLogs = db.adminLogs.slice(0, 300)
+  if (db.adminLogs.length > 2000) {
+    db.adminLogs = db.adminLogs.slice(0, 2000)
   }
 }
 
@@ -2948,6 +2988,10 @@ export function adminBulkSetBanned(
   for (const u of db.users) {
     if (targetSet.has(u.id) && u.id !== actor.id && u.username !== 'amir' && Boolean(u.banned) !== banned) {
       u.banned = banned
+      if (!banned) {
+        u.banReason = undefined
+        u.bannedUntil = undefined
+      }
       changed++
     }
   }
@@ -3011,6 +3055,11 @@ export function getAdminUsersList(searchQuery?: string) {
         phone: u.phone,
         telegram: u.telegram,
         whatsapp: u.whatsapp,
+        authProvider: u.authProvider || 'email',
+        banReason: u.banReason,
+        bannedUntil: u.bannedUntil,
+        adminNote: u.adminNote,
+        lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
         offers: userOffers,
         offersCount: userOffers.length,
@@ -3118,6 +3167,10 @@ export function toggleUserBanned(
     return { success: false, error: 'O‘zingizni yoki bosh adminni bloklab bo‘lmaydi' }
   }
   user.banned = !user.banned
+  if (!user.banned) {
+    user.banReason = undefined
+    user.bannedUntil = undefined
+  }
   pushAdminLog(
     db,
     actor,
@@ -3174,7 +3227,7 @@ export function adminAdjustUserCoins(
 
 export function getAdminLogs(): AdminLog[] {
   const db = ensureDbFile()
-  return (db.adminLogs || []).slice(0, 100)
+  return (db.adminLogs || []).slice(0, 1000)
 }
 
 // ---------------- SMTP EMAIL SOZLAMALARI ----------------
@@ -4122,4 +4175,440 @@ export function saveOAuthSettings(
   )
   writeDbFile(db)
   return { success: true }
+}
+
+// ---------------- ADMIN: KENGAYTIRILGAN BOSHQARUV ----------------
+type AdminActor = { id: number; username: string; role?: UserRole }
+
+/** Muvaffaqiyatli kirishdan keyin oxirgi kirish vaqtini yozadi. */
+export function recordUserLogin(userId: number): void {
+  try {
+    const db = ensureDbFile()
+    const user = db.users.find((u) => u.id === userId)
+    if (!user) return
+    user.lastLoginAt = new Date().toISOString()
+    writeDbFile(db)
+  } catch (error) {
+    console.error('recordUserLogin error:', error)
+  }
+}
+
+/** Token berilgan vaqt sessiyalar bekor qilinganidan oldin bo'lsa, token yaroqsiz. */
+export function isTokenRevokedForUser(user: User, issuedAtSec?: number): boolean {
+  if (!user.sessionsRevokedAt || !issuedAtSec) return false
+  const revokedAt = Date.parse(user.sessionsRevokedAt)
+  if (!Number.isFinite(revokedAt)) return false
+  return issuedAtSec * 1000 + 999 < revokedAt
+}
+
+export function adminSetUserBan(
+  userId: number,
+  options: { banned: boolean; reason?: string; days?: number },
+  actor: AdminActor
+): { success: boolean; error?: string; user?: User } {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return { success: false, error: 'Foydalanuvchi topilmadi' }
+  if (user.username === 'amir' || user.id === actor.id) {
+    return { success: false, error: 'O‘zingizni yoki bosh adminni bloklab bo‘lmaydi' }
+  }
+  if (options.banned) {
+    if (user.role === 'admin' && actor.role !== 'admin') {
+      return { success: false, error: 'Adminni faqat bosh admin bloklay oladi' }
+    }
+    const reason = (options.reason || '').trim().slice(0, 300)
+    const days = options.days && options.days > 0 ? Math.min(3650, Math.floor(options.days)) : 0
+    user.banned = true
+    user.banReason = reason || undefined
+    user.bannedUntil = days ? new Date(Date.now() + days * 86400_000).toISOString() : undefined
+    user.sessionsRevokedAt = new Date().toISOString()
+    pushAdminLog(
+      db,
+      actor,
+      'Foydalanuvchi bloklandi',
+      `@${user.username}`,
+      `${days ? `${days} kunga` : 'Muddatsiz'}${reason ? ` — ${reason.slice(0, 80)}` : ''}`
+    )
+  } else {
+    user.banned = false
+    user.banReason = undefined
+    user.bannedUntil = undefined
+    pushAdminLog(db, actor, 'Foydalanuvchi blokdan chiqarildi', `@${user.username}`)
+    pushNotification(db, {
+      userId: user.id,
+      type: 'system',
+      title: 'Hisobingiz blokdan chiqarildi',
+      body: 'Swaply platformasidan yana to‘liq foydalanishingiz mumkin.',
+    })
+  }
+  writeDbFile(db)
+  return { success: true, user }
+}
+
+export function adminSetUserNote(userId: number, note: string, actor: AdminActor): boolean {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return false
+  user.adminNote = note.trim().slice(0, 1000) || undefined
+  pushAdminLog(db, actor, 'Ichki eslatma yangilandi', `@${user.username}`)
+  writeDbFile(db)
+  return true
+}
+
+export function adminRevokeUserSessions(userId: number, actor: AdminActor): boolean {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return false
+  user.sessionsRevokedAt = new Date().toISOString()
+  pushAdminLog(db, actor, 'Barcha sessiyalar yakunlandi', `@${user.username}`)
+  writeDbFile(db)
+  return true
+}
+
+export function adminSendUserNotification(
+  userId: number,
+  data: { title: string; body: string },
+  actor: AdminActor
+): boolean {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return false
+  pushNotification(db, {
+    userId: user.id,
+    type: 'system',
+    title: data.title.trim().slice(0, 120),
+    body: data.body.trim().slice(0, 400),
+  })
+  pushAdminLog(db, actor, 'Shaxsiy xabar yuborildi', `@${user.username}`, data.title.trim().slice(0, 80))
+  writeDbFile(db)
+  return true
+}
+
+export function getAdminUserDetail(userId: number) {
+  const db = ensureDbFile()
+  const user = db.users.find((u) => u.id === userId)
+  if (!user) return null
+  const uname = user.username.toLowerCase()
+  const transactions = (db.transactions || []).filter((t) => t.userId === user.id).slice(0, 100)
+  const swaps = (db.swaps || [])
+    .filter((s) => s.senderId === user.id || s.receiverId === user.id)
+    .slice(0, 100)
+  const reportsAgainst = (db.reports || []).filter(
+    (r) => r.targetId === String(user.id) || (r.targetUsername || '').toLowerCase() === uname
+  )
+  const reportsFiled = (db.reports || []).filter((r) => r.reporterId === user.id)
+  const reviewsReceived = (db.reviews || []).filter(
+    (r) => r.targetUserId === user.id || r.targetUsername.toLowerCase() === uname
+  )
+  const reviewsGiven = (db.reviews || []).filter((r) => r.reviewerId === user.id)
+  const avgRating =
+    reviewsReceived.length > 0
+      ? Math.round((reviewsReceived.reduce((sum, r) => sum + r.rating, 0) / reviewsReceived.length) * 10) / 10
+      : null
+  const messagesSent = (db.chatMessages || []).filter((m) => m.senderId === user.id).length
+  const coinsSpent = transactions
+    .filter((t) => t.type === 'spend' && t.status === 'completed')
+    .reduce((sum, t) => sum + Math.abs(t.coinsDelta), 0)
+  const totalPaidUzs = transactions
+    .filter((t) => t.type === 'topup' && t.status === 'completed')
+    .reduce((sum, t) => sum + (t.amountUzs || 0), 0)
+  const activity = (db.adminLogs || [])
+    .filter((l) => l.target === `@${user.username}`)
+    .slice(0, 30)
+
+  return {
+    transactions,
+    swaps,
+    reportsAgainst,
+    reportsFiled,
+    reviewsReceived,
+    reviewsGiven,
+    avgRating,
+    messagesSent,
+    coinsSpent,
+    totalPaidUzs,
+    unlockedCount: (user.unlockedOfferIds || []).length,
+    favoritesCount: (user.favoriteOfferIds || []).length,
+    adminHistory: activity,
+    sessionsRevokedAt: user.sessionsRevokedAt,
+  }
+}
+
+export type BroadcastSegment =
+  | 'all'
+  | 'verified'
+  | 'unverified'
+  | 'staff'
+  | 'new7d'
+  | 'noOffers'
+  | 'inactive30d'
+  | 'username'
+
+export function resolveBroadcastAudience(segment: BroadcastSegment, username?: string): User[] {
+  const db = ensureDbFile()
+  const users = (db.users || []).filter((u) => !u.banned)
+  const now = Date.now()
+  switch (segment) {
+    case 'verified':
+      return users.filter((u) => u.verified || u.role === 'admin' || u.role === 'supporter')
+    case 'unverified':
+      return users.filter((u) => !(u.verified || u.role === 'admin' || u.role === 'supporter'))
+    case 'staff':
+      return users.filter((u) => u.role === 'admin' || u.role === 'supporter')
+    case 'new7d':
+      return users.filter((u) => now - Date.parse(u.createdAt) <= 7 * 86400_000)
+    case 'noOffers': {
+      const withOffers = new Set<number>()
+      const withOffersByName = new Set<string>()
+      for (const o of db.offers) {
+        if (o.userId) withOffers.add(o.userId)
+        if (o.username) withOffersByName.add(o.username.toLowerCase())
+      }
+      return users.filter((u) => !withOffers.has(u.id) && !withOffersByName.has(u.username.toLowerCase()))
+    }
+    case 'inactive30d':
+      return users.filter((u) => {
+        const last = Date.parse(u.lastLoginAt || u.createdAt)
+        return !Number.isFinite(last) || now - last > 30 * 86400_000
+      })
+    case 'username': {
+      const clean = (username || '').trim().toLowerCase().replace(/^@/, '')
+      return clean ? users.filter((u) => u.username.toLowerCase() === clean) : []
+    }
+    default:
+      return users
+  }
+}
+
+export function adminBroadcastToSegment(
+  data: { title: string; body: string; segment: BroadcastSegment; username?: string },
+  actor: AdminActor
+): number {
+  const audience = resolveBroadcastAudience(data.segment, data.username)
+  if (audience.length === 0) return 0
+  const db = ensureDbFile()
+  for (const user of audience) {
+    pushNotification(db, {
+      userId: user.id,
+      type: 'system',
+      title: data.title.trim().slice(0, 120),
+      body: data.body.trim().slice(0, 400),
+    })
+  }
+  pushAdminLog(
+    db,
+    actor,
+    'Ommaviy bildirishnoma yuborildi',
+    `${audience.length} ta a'zo`,
+    `[${data.segment}] ${data.title.trim().slice(0, 80)}`
+  )
+  writeDbFile(db)
+  return audience.length
+}
+
+function tashkentDay(iso: string | undefined): string {
+  if (!iso) return ''
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return ''
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(t))
+}
+
+export function getAdminAnalytics(rangeDays = 30) {
+  const days = [7, 30, 90].includes(rangeDays) ? rangeDays : 30
+  return getOrSetCache(`admin:analytics:${days}`, 20_000, () => {
+    const db = ensureDbFile()
+    const users = db.users || []
+    const offers = db.offers || []
+    const swaps = db.swaps || []
+    const transactions = db.transactions || []
+    const reports = db.reports || []
+    const messages = db.chatMessages || []
+    const now = Date.now()
+
+    const series: Array<{
+      date: string
+      users: number
+      offers: number
+      swaps: number
+      completedSwaps: number
+      revenueUzs: number
+      reports: number
+      messages: number
+      logins: number
+    }> = []
+    const index = new Map<string, number>()
+    for (let i = days - 1; i >= 0; i--) {
+      const date = tashkentDay(new Date(now - i * 86400_000).toISOString())
+      index.set(date, series.length)
+      series.push({ date, users: 0, offers: 0, swaps: 0, completedSwaps: 0, revenueUzs: 0, reports: 0, messages: 0, logins: 0 })
+    }
+    const bump = (iso: string | undefined, key: keyof (typeof series)[number], by = 1) => {
+      const idx = index.get(tashkentDay(iso))
+      if (idx === undefined) return
+      ;(series[idx][key] as number) += by
+    }
+    for (const u of users) {
+      bump(u.createdAt, 'users')
+      bump(u.lastLoginAt, 'logins')
+    }
+    for (const o of offers) bump(o.createdAt, 'offers')
+    for (const s of swaps) {
+      bump(s.createdAt, 'swaps')
+      if (s.status === 'completed') bump(s.updatedAt, 'completedSwaps')
+    }
+    for (const t of transactions) {
+      if (t.type === 'topup' && t.status === 'completed') bump(t.createdAt, 'revenueUzs', t.amountUzs || 0)
+    }
+    for (const r of reports) bump(r.createdAt, 'reports')
+    for (const m of messages) bump(m.createdAt, 'messages')
+
+    const sum = (key: keyof (typeof series)[number]) =>
+      series.reduce((acc, d) => acc + (typeof d[key] === 'number' ? (d[key] as number) : 0), 0)
+
+    // Oldingi davr bilan solishtirish
+    const prevStart = now - 2 * days * 86400_000
+    const curStart = now - days * 86400_000
+    const inPrev = (iso?: string) => {
+      const t = iso ? Date.parse(iso) : NaN
+      return Number.isFinite(t) && t >= prevStart && t < curStart
+    }
+    const previous = {
+      users: users.filter((u) => inPrev(u.createdAt)).length,
+      offers: offers.filter((o) => inPrev(o.createdAt)).length,
+      swaps: swaps.filter((s) => inPrev(s.createdAt)).length,
+      revenueUzs: transactions
+        .filter((t) => t.type === 'topup' && t.status === 'completed' && inPrev(t.createdAt))
+        .reduce((acc, t) => acc + (t.amountUzs || 0), 0),
+    }
+
+    // Faol foydalanuvchilar (oxirgi kirish bo'yicha)
+    const activeWithin = (ms: number) =>
+      users.filter((u) => {
+        const t = u.lastLoginAt ? Date.parse(u.lastLoginAt) : NaN
+        return Number.isFinite(t) && now - t <= ms
+      }).length
+
+    // Konversiya voronkasi
+    const offerAuthors = new Set<number>()
+    for (const o of offers) if (o.userId) offerAuthors.add(o.userId)
+    const swapParticipants = new Set<number>()
+    const completedParticipants = new Set<number>()
+    for (const s of swaps) {
+      swapParticipants.add(s.senderId)
+      if (s.receiverId) swapParticipants.add(s.receiverId)
+      if (s.status === 'completed') {
+        completedParticipants.add(s.senderId)
+        if (s.receiverId) completedParticipants.add(s.receiverId)
+      }
+    }
+    const payers = new Set<number>()
+    for (const t of transactions) if (t.type === 'topup' && t.status === 'completed') payers.add(t.userId)
+
+    const countBy = <T,>(items: T[], keyFn: (item: T) => string, limit = 8) => {
+      const map = new Map<string, number>()
+      for (const item of items) {
+        const k = keyFn(item) || 'Boshqa'
+        map.set(k, (map.get(k) || 0) + 1)
+      }
+      return Array.from(map.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, limit)
+        .map(([label, value]) => ({ label, value }))
+    }
+
+    const completedTopups = transactions.filter((t) => t.type === 'topup' && t.status === 'completed')
+    const revenueByProvider = new Map<string, number>()
+    const revenueByPack = new Map<string, number>()
+    for (const t of completedTopups) {
+      const p = t.provider || 'boshqa'
+      revenueByProvider.set(p, (revenueByProvider.get(p) || 0) + (t.amountUzs || 0))
+      const pack = t.packTitle || t.packId || 'boshqa'
+      revenueByPack.set(pack, (revenueByPack.get(pack) || 0) + (t.amountUzs || 0))
+    }
+    const toList = (m: Map<string, number>) =>
+      Array.from(m.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([label, value]) => ({ label, value }))
+
+    const swapStatus = countBy(swaps, (s) => s.status, 10)
+    const reportReasons = countBy(reports, (r) => r.reasonTitle || r.reason, 10)
+
+    const topTeachers = (() => {
+      const map = new Map<number, { id: number; name: string; username: string; offers: number; completed: number }>()
+      for (const u of users) map.set(u.id, { id: u.id, name: u.name, username: u.username, offers: 0, completed: 0 })
+      for (const o of offers) if (o.userId && map.has(o.userId)) map.get(o.userId)!.offers++
+      for (const s of swaps) {
+        if (s.status !== 'completed') continue
+        if (map.has(s.senderId)) map.get(s.senderId)!.completed++
+        if (s.receiverId && map.has(s.receiverId)) map.get(s.receiverId)!.completed++
+      }
+      return Array.from(map.values())
+        .filter((u) => u.offers > 0 || u.completed > 0)
+        .sort((a, b) => b.completed - a.completed || b.offers - a.offers)
+        .slice(0, 8)
+    })()
+
+    const paidCount = completedTopups.length
+    const totalRevenue = completedTopups.reduce((acc, t) => acc + (t.amountUzs || 0), 0)
+
+    return {
+      rangeDays: days,
+      series,
+      totals: {
+        users: sum('users'),
+        offers: sum('offers'),
+        swaps: sum('swaps'),
+        completedSwaps: sum('completedSwaps'),
+        revenueUzs: sum('revenueUzs'),
+        reports: sum('reports'),
+        messages: sum('messages'),
+      },
+      previous,
+      active: {
+        dau: activeWithin(86400_000),
+        wau: activeWithin(7 * 86400_000),
+        mau: activeWithin(30 * 86400_000),
+        tracked: users.filter((u) => Boolean(u.lastLoginAt)).length,
+      },
+      funnel: [
+        { label: 'Ro‘yxatdan o‘tgan', value: users.length },
+        { label: 'Taklif joylagan', value: offerAuthors.size },
+        { label: 'Almashuvda qatnashgan', value: swapParticipants.size },
+        { label: 'Almashuvni yakunlagan', value: completedParticipants.size },
+        { label: 'To‘lov qilgan', value: payers.size },
+      ],
+      breakdowns: {
+        categories: countBy(offers, (o) => o.category || 'Boshqa'),
+        locations: countBy(offers, (o) => o.location || 'Noma’lum'),
+        authProviders: countBy(users, (u) => u.authProvider || 'email'),
+        swapStatus,
+        reportReasons,
+        swapFormats: countBy(swaps, (s) => s.format || 'online'),
+      },
+      finance: {
+        totalRevenueUzs: totalRevenue,
+        paidTransactions: paidCount,
+        avgCheckUzs: paidCount ? Math.round(totalRevenue / paidCount) : 0,
+        payingUsers: payers.size,
+        arpuUzs: users.length ? Math.round(totalRevenue / users.length) : 0,
+        coinsInCirculation: users.reduce((acc, u) => acc + (u.coins || 0), 0),
+        byProvider: toList(revenueByProvider),
+        byPack: toList(revenueByPack),
+        promoUsage: (db.promoCodes || [])
+          .map((p) => ({ label: p.code, value: p.usedCount, max: p.maxUses, active: p.active }))
+          .sort((a, b) => b.value - a.value)
+          .slice(0, 8),
+      },
+      topTeachers,
+    }
+  })
+}
+
+/** Butun SQLite bazasining zaxira nusxasi (faqat bosh admin uchun). */
+export function exportDatabaseBackup(actor: AdminActor): Uint8Array {
+  const db = ensureDbFile()
+  pushAdminLog(db, actor, 'Ma’lumotlar bazasi zaxirasi yuklab olindi', 'swaply.sqlite')
+  writeDbFile(db)
+  persistSqlDb()
+  return getSqlDb().export()
 }
