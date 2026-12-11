@@ -22,6 +22,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
+import { usePresence } from './use-presence'
 import type { AppNotification, Locale, MemberUser, UserRole } from './types'
 import { copy } from './translations'
 import { useSocket } from './socket-context'
@@ -85,6 +86,11 @@ export function Topbar({
   const [toolboxOpen, setToolboxOpen] = useState(false)
   const [toolboxNotifsOpen, setToolboxNotifsOpen] = useState(false)
   const [searching, setSearching] = useState(false)
+  const searchPresence = usePresence(showDropdown)
+  const notifPresence = usePresence(showNotifs)
+  const accountPresence = usePresence(showAccountMenu)
+  const toolboxPresence = usePresence(toolboxOpen, 220)
+  const toolboxNotifsPresence = usePresence(toolboxNotifsOpen)
   const headerRef = useRef<HTMLElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
@@ -204,8 +210,8 @@ export function Topbar({
             )}
           </div>
 
-          {showDropdown && (
-            <div className="header-search-dropdown surface-card">
+          {searchPresence.mounted && (
+            <div className={`header-search-dropdown surface-card popup-anim ${searchPresence.closing ? 'is-closing' : ''}`}>
               <div className="dropdown-heading">
                 <span>Topilgan a’zolar ({searchResults.length})</span>
               </div>
@@ -286,8 +292,8 @@ export function Topbar({
                 )}
               </button>
 
-              {showNotifs && (
-                <div className="notif-dropdown surface-card">
+              {notifPresence.mounted && (
+                <div className={`notif-dropdown surface-card popup-anim ${notifPresence.closing ? 'is-closing' : ''}`}>
                   <div className="notif-dropdown-header">
                     <strong>Bildirishnomalar</strong>
                     {unreadNotificationsCount > 0 && onMarkNotificationsRead && (
@@ -395,8 +401,8 @@ export function Topbar({
                 <ChevronDown aria-hidden="true" className="profile-chevron" size={14} />
               </button>
 
-              {showAccountMenu && (
-                <div className="account-dropdown surface-card">
+              {accountPresence.mounted && (
+                <div className={`account-dropdown surface-card popup-anim ${accountPresence.closing ? 'is-closing' : ''}`}>
                   <div className="account-dropdown-head">
                     <strong>{name}</strong>
                     <span>@{username || 'user'}</span>
@@ -530,8 +536,8 @@ export function Topbar({
       </nav>
 
       {/* Mobile Toolbox Drawer */}
-      {toolboxOpen && (
-        <div className="mobile-toolbox-panel surface-card">
+      {toolboxPresence.mounted && (
+        <div className={`mobile-toolbox-panel surface-card popup-anim ${toolboxPresence.closing ? 'is-closing' : ''}`}>
           {/* Member Search inside Toolbox */}
           <div className="toolbox-search-box">
             <div className="header-search-input-box">
@@ -730,8 +736,8 @@ export function Topbar({
                 </button>
               </div>
 
-              {toolboxNotifsOpen && (
-                <div className="toolbox-notifs-box">
+              {toolboxNotifsPresence.mounted && (
+                <div className={`toolbox-notifs-box popup-anim ${toolboxNotifsPresence.closing ? 'is-closing' : ''}`}>
                   <div className="notif-dropdown-header">
                     <strong>Bildirishnomalar</strong>
                     {unreadNotificationsCount > 0 && onMarkNotificationsRead && (

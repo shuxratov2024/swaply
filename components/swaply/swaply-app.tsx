@@ -39,6 +39,7 @@ import {
   type PaginationMeta,
 } from './types'
 import { CATEGORIES as CATEGORIES_LIB } from '@/lib/categories'
+import { usePresence } from './use-presence'
 
 // Lazy-loaded modals to minimize initial bundle size
 const AuthModal = dynamic(() => import('./swaply-modals').then((m) => m.AuthModal), { ssr: false })
@@ -137,6 +138,9 @@ export function SwaplyApp({
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [authReason, setAuthReason] = useState<string>('')
   const [toastMessage, setToastMessage] = useState('')
+  const toastPresence = usePresence(Boolean(toastMessage), 220)
+  const [shownToast, setShownToast] = useState('')
+  if (toastMessage && toastMessage !== shownToast) setShownToast(toastMessage)
   const toastTimerRef = useRef<number | null>(null)
 
   const [profile, setProfile] = useState<{
@@ -1094,12 +1098,12 @@ export function SwaplyApp({
         {toastMessage}
       </div>
 
-      {toastMessage && (
-        <aside aria-label="Xabarnoma" className="toast-message surface-card">
+      {toastPresence.mounted && (
+        <aside aria-label="Xabarnoma" className={`toast-message surface-card ${toastPresence.closing ? 'is-closing' : ''}`}>
           <span className="toast-check">
             <Sparkles aria-hidden="true" size={13} />
           </span>
-          <span>{toastMessage}</span>
+          <span>{shownToast}</span>
         </aside>
       )}
 

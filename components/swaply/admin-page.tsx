@@ -53,6 +53,7 @@ import type {
   UserRole,
 } from './types'
 import { ConfirmActionModal } from './swaply-modals'
+import { usePresence } from './use-presence'
 
 const MAIN_SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
 
@@ -248,6 +249,9 @@ export function AdminPage() {
   const [customCoinDelta, setCustomCoinDelta] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
   const [toastMsg, setToastMsg] = useState('')
+  const toastPresence = usePresence(Boolean(toastMsg), 220)
+  const [shownToast, setShownToast] = useState('')
+  if (toastMsg && toastMsg !== shownToast) setShownToast(toastMsg)
   const toastTimerRef = useRef<number | null>(null)
 
   const [isLoggedIn, setIsLoggedIn] = useState(false)
@@ -2925,12 +2929,12 @@ export function AdminPage() {
 
   return (
     <div className="admin-page-root">
-      {toastMsg && (
-        <aside aria-label="Xabarnoma" className="toast-message surface-card">
+      {toastPresence.mounted && (
+        <aside aria-label="Xabarnoma" className={`toast-message surface-card ${toastPresence.closing ? 'is-closing' : ''}`}>
           <span className="toast-check">
             <Check aria-hidden="true" size={13} />
           </span>
-          <span>{toastMsg}</span>
+          <span>{shownToast}</span>
         </aside>
       )}
       {isLoggedIn ? renderDashboard() : renderAuth()}
