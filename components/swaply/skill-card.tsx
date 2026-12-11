@@ -24,6 +24,7 @@ import {
   Trash2,
   UnlockKeyhole,
 } from 'lucide-react'
+import { usePresence } from './use-presence'
 import type { Locale, Offer } from './types'
 import { copy } from './translations'
 
@@ -64,6 +65,7 @@ export function SkillCard({
   const [copiedUsername, setCopiedUsername] = useState(false)
   const [shared, setShared] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuPresence = usePresence(menuOpen)
   const menuRef = useRef<HTMLDivElement>(null)
   const text = copy[locale]
 
@@ -217,8 +219,8 @@ export function SkillCard({
               <MoreHorizontal size={14} />
             </button>
 
-            {menuOpen && (
-              <div className="card-action-menu surface-card">
+            {menuPresence.mounted && (
+              <div className={`card-action-menu surface-card popup-anim ${menuPresence.closing ? 'is-closing' : ''}`}>
                 {onShare && (
                   <button
                     className="card-menu-item"

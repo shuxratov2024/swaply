@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { ensureDbReady, findUserByEmailOrUsername } from '@/lib/db'
+import { ensureDbReady, findUserByEmailOrUsername, recordUserLogin } from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
 import { checkAuthLockout, clearAuthFailures, recordAuthFailure } from '@/lib/rate-limit'
@@ -61,13 +61,20 @@ export async function POST(request: NextRequest) {
 
     if (user.banned) {
       return NextResponse.json(
-        { error: 'Sizning hisobingiz bloklangan. Qo‘llab-quvvatlash xizmatiga murojaat qiling' },
+        {
+          error: `Sizning hisobingiz bloklangan${
+            user.bannedUntil
+              ? ` (${new Date(user.bannedUntil).toLocaleDateString('uz-UZ', { timeZone: 'Asia/Tashkent' })} gacha)`
+              : ''
+          }.${user.banReason ? ` Sabab: ${user.banReason}.` : ''} Qo‘llab-quvvatlash xizmatiga murojaat qiling`,
+        },
         { status: 403 }
       )
     }
 
     clearAuthFailures(`login:${identifier}`)
 
+    recordUserLogin(user.id)
     const token = signToken({
       userId: user.id,
       email: user.email,

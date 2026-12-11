@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { NextRequest, NextResponse } from 'next/server'
-import { ensureDbReady, findOrCreateTelegramUser, getResolvedOAuthConfig } from '@/lib/db'
+import { ensureDbReady, findOrCreateTelegramUser, getResolvedOAuthConfig, recordUserLogin } from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
 import {
@@ -65,6 +65,7 @@ async function processTelegramPayload(rawPayload: Record<string, unknown>) {
     }
   }
 
+  recordUserLogin(result.user.id)
   const token = signToken({
     userId: result.user.id,
     email: result.user.email,
