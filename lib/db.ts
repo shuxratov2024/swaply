@@ -1111,7 +1111,13 @@ export async function ensureDbReady(): Promise<void> {
   const offersCount = Number(sqlScalar<number>('SELECT COUNT(*) FROM offers') || 0)
   const usersCount = Number(sqlScalar<number>('SELECT COUNT(*) FROM users') || 0)
 
-  if (offersCount === 0 && usersCount === 0) {
+  // Bo'sh bazani faqat bir marta (jarayon boshida) to'ldiramiz. Aks holda birinchi foydalanuvchi
+  // ro'yxatdan o'tguncha har so'rovda qayta "seed" qilinib, OTP kodlari o'chib ketardi.
+  const seedState = globalThis as { __swaplySeedChecked?: boolean }
+  const shouldSeed = offersCount === 0 && usersCount === 0 && !seedState.__swaplySeedChecked
+  seedState.__swaplySeedChecked = true
+
+  if (shouldSeed) {
     ensureDataDirectory()
     if (fs.existsSync(LEGACY_JSON_FILE)) {
       try {

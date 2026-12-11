@@ -4,6 +4,7 @@ import { SocketProvider } from '@/components/swaply/socket-context'
 import '@fontsource-variable/manrope'
 import './globals.css'
 import './polish.css'
+import './refine.css'
 
 const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
 
