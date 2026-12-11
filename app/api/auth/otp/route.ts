@@ -6,6 +6,7 @@ import {
   findUserByEmail,
   isUsernameAvailable,
   verifyOtpChallenge,
+  recordUserLogin,
 } from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, parseJsonBody, sanitizeUser, setSessionCookie } from '@/lib/api-helpers'
@@ -141,6 +142,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Hisobingiz bloklangan' }, { status: 403 })
       }
 
+      recordUserLogin(user.id)
       const token = signToken({
         userId: user.id,
         email: user.email,

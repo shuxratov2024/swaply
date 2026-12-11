@@ -9,8 +9,10 @@ import {
   ArrowLeftRight,
   BadgeCheck,
   Ban,
+  BarChart3,
   Bell,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -34,6 +36,8 @@ import {
   RefreshCw,
   Search,
   Send,
+  ExternalLink,
+  Command,
   Settings,
   Shield,
   Star,
@@ -54,6 +58,11 @@ import type {
 } from './types'
 import { ConfirmActionModal } from './swaply-modals'
 import { usePresence } from './use-presence'
+import { AnalyticsTab } from './admin/analytics-tab'
+import { BroadcastTab } from './admin/broadcast-tab'
+import { CommandPalette, type PaletteCommand } from './admin/command-palette'
+import { UserDrawer } from './admin/user-drawer'
+import { SWAP_STATUS_LABELS, downloadCsv, timeAgo } from './admin/admin-utils'
 
 const MAIN_SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://swaply.uz').replace(/\/$/, '')
 
@@ -73,6 +82,11 @@ export type AuthUser = {
   telegram?: string
   whatsapp?: string
   lastClaimDate?: string
+  authProvider?: string
+  banReason?: string
+  bannedUntil?: string
+  adminNote?: string
+  lastLoginAt?: string
   createdAt?: string
 }
 
@@ -97,6 +111,8 @@ type AdminUserRow = AuthUser & {
 
 type AdminTab =
   | 'overview'
+  | 'analytics'
+  | 'broadcast'
   | 'users'
   | 'payments'
   | 'offers'
@@ -245,6 +261,9 @@ export function AdminPage() {
   } | null>(null)
 
   const [selectedInspectUserId, setSelectedInspectUserId] = useState<number | null>(null)
+  const [drawerUserId, setDrawerUserId] = useState<number | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [logActorFilter, setLogActorFilter] = useState('all')
   const [pendingDeleteOfferId, setPendingDeleteOfferId] = useState<string | null>(null)
   const [customCoinDelta, setCustomCoinDelta] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
@@ -303,8 +322,6 @@ export function AdminPage() {
   const [dailyClaimCoins, setDailyClaimCoins] = useState('1')
   const [allowRegistrations, setAllowRegistrations] = useState(true)
   const [maintenanceMode, setMaintenanceMode] = useState(false)
-  const [broadcastTitle, setBroadcastTitle] = useState('')
-  const [broadcastBody, setBroadcastBody] = useState('')
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
 
   function showToast(message: string) {
@@ -391,6 +408,8 @@ export function AdminPage() {
     setCurrentAdmin(null)
     setAdminData(null)
     setSelectedInspectUserId(null)
+    setDrawerUserId(null)
+    setPaletteOpen(false)
     setAdminUsername('')
     setAdminPassword('')
     setAuthError('')
@@ -410,7 +429,11 @@ export function AdminPage() {
         setAuthError('Sessiya muddati tugagan yoki ruxsat yo‘q. Qaytadan kiring.')
         return
       }
-      if (!res.ok) return
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        showToast(err.error || 'Admin ma’lumotlarini yuklab bo‘lmadi')
+        return
+      }
       const data = await res.json()
       setAdminData(data)
       if (data.smtp) {
@@ -454,9 +477,22 @@ export function AdminPage() {
   useEffect(() => {
     if (!isLoggedIn) return
     const controller = new AbortController()
-    loadAdminData(debouncedQuery, controller.signal)
+    loadAdminData('', controller.signal)
     return () => controller.abort()
-  }, [debouncedQuery, isLoggedIn])
+  }, [isLoggedIn])
+
+  // Ctrl/⌘ + K — tezkor qidiruv
+  useEffect(() => {
+    if (!isLoggedIn) return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isLoggedIn])
 
   async function postAdminAction(payload: Record<string, unknown>, successMessage: string) {
     const token = localStorage.getItem('swaply_token')
@@ -477,7 +513,7 @@ export function AdminPage() {
         return false
       }
       showToast(successMessage)
-      await loadAdminData(debouncedQuery)
+      await loadAdminData('')
       return true
     } catch {
       showToast('Server bilan bog‘lanishda xatolik')
@@ -552,42 +588,46 @@ export function AdminPage() {
   function exportUsersCsv() {
     const rows = filteredUsers
     if (!rows.length) return
-    const header = ['ID', 'Ism', 'Username', 'Email', 'Rol', 'Tanga', 'E‘lonlar', 'Shikoyatlar', 'Holat']
-    const lines = [
-      header.join(','),
-      ...rows.map((u) =>
-        [
-          u.id,
-          `"${(u.name || '').replace(/"/g, '""')}"`,
-          u.username,
-          u.email,
-          u.role || 'user',
-          u.coins ?? 0,
-          u.offersCount ?? 0,
-          u.reportsCount ?? 0,
-          u.banned ? 'blocked' : 'active',
-        ].join(',')
-      ),
-    ]
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `swaply-users-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadCsv(
+      'swaply-foydalanuvchilar',
+      ['ID', 'Ism', 'Username', 'Email', 'Telefon', 'Rol', 'Kirish usuli', 'Tanga', 'Takliflar', 'Shikoyatlar', 'Holat', 'Blok sababi', 'Ro‘yxatdan o‘tgan', 'Oxirgi kirish'],
+      rows.map((u) => [
+        u.id,
+        u.name,
+        u.username,
+        u.email,
+        u.phone || '',
+        u.role || 'user',
+        u.authProvider || 'email',
+        u.coins ?? 0,
+        u.offersCount ?? 0,
+        u.reportsCount ?? 0,
+        u.banned ? 'bloklangan' : 'faol',
+        u.banReason || '',
+        u.createdAt || '',
+        u.lastLoginAt || '',
+      ])
+    )
     showToast('Foydalanuvchilar CSV fayli yuklandi')
   }
 
   const filteredUsers = useMemo(() => {
-    const list = adminData?.users || []
+    const q = debouncedQuery.trim().toLowerCase().replace(/^@/, '')
+    const list = (adminData?.users || []).filter(
+      (u) =>
+        !q ||
+        u.name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        String(u.id) === q
+    )
     if (userFilter === 'reported') return list.filter((u) => (u.reportsCount || 0) > 0)
     if (userFilter === 'staff') {
       return list.filter((u) => u.role === 'admin' || u.role === 'supporter')
     }
     if (userFilter === 'banned') return list.filter((u) => Boolean(u.banned))
     return list
-  }, [adminData, userFilter])
+  }, [adminData, userFilter, debouncedQuery])
 
   const paginatedUsers = useMemo(() => {
     const start = (usersPage - 1) * PAGE_SIZE
@@ -745,6 +785,7 @@ export function AdminPage() {
     adminOnly?: boolean
   }> = [
     { id: 'overview', group: 'main', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
+    { id: 'analytics', group: 'main', label: 'Analitika', icon: BarChart3 },
     { id: 'users', group: 'main', label: 'Foydalanuvchilar', icon: Users, badge: adminData?.stats?.totalUsers ?? 0 },
     {
       id: 'payments',
@@ -771,6 +812,7 @@ export function AdminPage() {
       alert: (adminData?.stats?.pendingReports ?? 0) > 0,
     },
     { id: 'chat', group: 'moderation', label: 'Chat moderatsiyasi', icon: MessageSquare },
+    { id: 'broadcast', group: 'moderation', label: 'Xabarnomalar', icon: Megaphone, adminOnly: true },
     {
       id: 'logs',
       group: 'system',
@@ -818,6 +860,37 @@ export function AdminPage() {
     setMobileNavOpen(false)
   }
 
+  const paletteCommands: PaletteCommand[] = navItems
+    .filter((item) => !item.adminOnly || isMainAdmin)
+    .map((item) => ({
+      id: `tab-${item.id}`,
+      label: item.label,
+      hint: 'Bo‘limga o‘tish',
+      group: 'Bo‘limlar',
+      icon: item.icon,
+      run: () => handleSelectTab(item.id),
+    }))
+
+  const drawerUser = drawerUserId !== null ? adminData?.users.find((u) => u.id === drawerUserId) || null : null
+
+  function openUserProfile(userId: number) {
+    setSelectedInspectUserId(userId)
+    setDrawerUserId(userId)
+  }
+
+  function openOffer(offerId: string) {
+    const offer = allOffers.find((o) => o.id === offerId)
+    setOfferSearch(offer?.canTeach || '')
+    setOffersPage(1)
+    handleSelectTab('offers')
+  }
+
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date())
+  const newUsersToday = (adminData?.users || []).filter(
+    (u) => u.createdAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(u.createdAt)) === todayIso
+  ).length
+  const pendingSwaps = (adminData?.swaps || []).filter((s) => s.status === 'pending').length
+
   function renderDashboard() {
     const totalUsers = adminData?.stats?.totalUsers || 0
     const male = adminData?.stats?.genderStats?.male || 0
@@ -839,7 +912,9 @@ export function AdminPage() {
     const swapsTotalPages = Math.max(1, Math.ceil(filteredSwaps.length / PAGE_SIZE))
 
     const cleanLogSearch = logSearch.trim().toLowerCase()
+    const logActors = Array.from(new Set((adminData?.logs || []).map((l) => l.actorUsername))).sort()
     const filteredLogs = (adminData?.logs || []).filter((l) => {
+      if (logActorFilter !== 'all' && l.actorUsername !== logActorFilter) return false
       if (!cleanLogSearch) return true
       return `${l.action} ${l.actorUsername} ${l.target} ${l.details || ''}`
         .toLowerCase()
@@ -968,6 +1043,18 @@ export function AdminPage() {
             </div>
 
             <div className="admin-topbar-right">
+              <button
+                className="adm-search-trigger"
+                onClick={() => setPaletteOpen(true)}
+                title="Tezkor qidiruv (Ctrl+K)"
+                type="button"
+              >
+                <Search size={14} />
+                <span className="admin-btn-hide-xs">Qidirish...</span>
+                <kbd className="admin-btn-hide-xs">
+                  <Command size={11} />K
+                </kbd>
+              </button>
               {adminData?.diagnostics?.storage && (
                 <span className="admin-sql-pill" title="SQLite bazasi">
                   <Database size={13} /> SQLite ·{' '}
@@ -977,7 +1064,7 @@ export function AdminPage() {
               <button
                 className="admin-action-pill"
                 disabled={loading}
-                onClick={() => loadAdminData(debouncedQuery)}
+                onClick={() => loadAdminData('')}
                 type="button"
               >
                 <RefreshCw className={loading ? 'spin-icon' : ''} size={14} />
@@ -993,8 +1080,65 @@ export function AdminPage() {
             </div>
           ) : (
             <main className="admin-main-content">
+              {tab === 'analytics' && adminData && <AnalyticsTab onOpenUser={openUserProfile} />}
+
+              {tab === 'broadcast' && adminData && isMainAdmin && (
+                <BroadcastTab busy={actionBusy} logs={adminData.logs || []} onAction={postAdminAction} />
+              )}
+
               {tab === 'overview' && adminData && (
                 <div className="admin-overview-layout">
+                  <div className="adm-tasks-row">
+                    {[
+                      {
+                        id: 'reports' as AdminTab,
+                        label: 'Ochiq shikoyatlar',
+                        value: adminData.stats.pendingReports,
+                        icon: Flag,
+                        tone: adminData.stats.pendingReports > 0 ? 'is-danger' : 'is-ok',
+                      },
+                      {
+                        id: 'payments' as AdminTab,
+                        label: 'Tasdiq kutayotgan to‘lovlar',
+                        value: adminData.stats.pendingTopups ?? 0,
+                        icon: CreditCard,
+                        tone: (adminData.stats.pendingTopups ?? 0) > 0 ? 'is-warn' : 'is-ok',
+                      },
+                      {
+                        id: 'swaps' as AdminTab,
+                        label: 'Javob kutayotgan almashuvlar',
+                        value: pendingSwaps,
+                        icon: ArrowLeftRight,
+                        tone: 'is-info',
+                      },
+                      {
+                        id: 'users' as AdminTab,
+                        label: 'Bugun qo‘shilgan a’zolar',
+                        value: newUsersToday,
+                        icon: UserPlus,
+                        tone: 'is-info',
+                      },
+                    ].map((t) => {
+                      const Icon = t.icon
+                      return (
+                        <button
+                          className={`adm-task surface-card ${t.tone}`}
+                          key={t.id}
+                          onClick={() => handleSelectTab(t.id)}
+                          type="button"
+                        >
+                          <span className="adm-task-icon">
+                            {t.tone === 'is-ok' && t.value === 0 ? <CheckCircle2 size={16} /> : <Icon size={16} />}
+                          </span>
+                          <span className="adm-task-text">
+                            <strong className="tabular-nums">{t.value}</strong>
+                            <small>{t.label}</small>
+                          </span>
+                          <ChevronRight className="adm-task-go" size={15} />
+                        </button>
+                      )
+                    })}
+                  </div>
                   <div className="admin-kpi-grid">
                     <div className="admin-kpi-card surface-card">
                       <div className="kpi-head">
@@ -1167,7 +1311,7 @@ export function AdminPage() {
                                 <td>@{log.actorUsername} ({log.actorRole})</td>
                                 <td>{log.target}</td>
                                 <td>{log.details || '-'}</td>
-                                <td className="tabular-nums">{new Date(log.createdAt).toLocaleString('uz-UZ')}</td>
+                                <td className="tabular-nums">{new Date(log.createdAt).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1390,6 +1534,8 @@ export function AdminPage() {
                               <button
                                 className="admin-user-row-btn"
                                 onClick={() => setSelectedInspectUserId(u.id)}
+                                onDoubleClick={() => openUserProfile(u.id)}
+                                title="Ikki marta bosing — to‘liq profil"
                                 type="button"
                               >
                                 <img
@@ -1414,8 +1560,8 @@ export function AdminPage() {
                                       <AlertTriangle size={11} /> {u.reportsCount}
                                     </span>
                                   )}
-                                  <span className="admin-row-coins tabular-nums">{u.coins ?? 0}</span>
-                                  <span className="admin-row-offers-count tabular-nums">{u.offersCount}</span>
+                                  <span className="admin-row-coins tabular-nums" title="Tanga balansi">{u.coins ?? 0}</span>
+                                  <span className="admin-row-offers-count tabular-nums" title="Takliflar soni">{u.offersCount}</span>
                                 </div>
                               </button>
                             </div>
@@ -1487,7 +1633,29 @@ export function AdminPage() {
                             </div>
                           </div>
 
+                          <button
+                            className="button button-primary adm-open-profile"
+                            onClick={() => setDrawerUserId(selectedInspectUser.id)}
+                            type="button"
+                          >
+                            <ExternalLink size={14} /> To‘liq profil va amallar
+                          </button>
+
+                          {selectedInspectUser.adminNote && (
+                            <div className="adm-callout is-info">
+                              <span>📝</span>
+                              <div>
+                                <strong>Ichki eslatma</strong>
+                                <p>{selectedInspectUser.adminNote}</p>
+                              </div>
+                            </div>
+                          )}
+
                           <div className="inspector-contacts">
+                            <div>
+                              Oxirgi kirish:{' '}
+                              <strong>{selectedInspectUser.lastLoginAt ? timeAgo(selectedInspectUser.lastLoginAt) : 'qayd etilmagan'}</strong>
+                            </div>
                             <div>Email: <strong>{selectedInspectUser.email}</strong></div>
                             {selectedInspectUser.phone && <div>Tel: <strong>{selectedInspectUser.phone}</strong></div>}
                             {selectedInspectUser.telegram && <div>Telegram: <strong>{selectedInspectUser.telegram}</strong></div>}
@@ -1658,6 +1826,30 @@ export function AdminPage() {
                             {f.label}
                           </button>
                         ))}
+                        <button
+                          className="admin-action-pill"
+                          onClick={() =>
+                            downloadCsv(
+                              'swaply-tolovlar',
+                              ['ID', 'Foydalanuvchi', 'Username', 'Tanga', 'Summa (UZS)', 'Tizim', 'Chek raqami', 'Promo', 'Holat', 'Sana'],
+                              filteredTransactions.map((t) => [
+                                t.id,
+                                t.userName,
+                                t.userUsername,
+                                t.coinsDelta,
+                                t.amountUzs,
+                                t.provider || '',
+                                t.paymentRef || '',
+                                t.promoCode || '',
+                                t.status,
+                                t.createdAt,
+                              ])
+                            )
+                          }
+                          type="button"
+                        >
+                          <Download size={14} /> <span>CSV</span>
+                        </button>
                       </div>
                     </div>
 
@@ -1762,40 +1954,55 @@ export function AdminPage() {
 
                     {isMainAdmin && (
                       <form className="admin-promo-form" onSubmit={handleCreatePromoSubmit}>
-                        <input
-                          className="form-control"
-                          onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-                          placeholder="Kod (BAHOR25)"
-                          required
-                          value={promoCodeInput}
-                        />
-                        <input
-                          className="form-control"
-                          onChange={(e) => setPromoBonusCoins(e.target.value)}
-                          placeholder="+Tanga"
-                          type="number"
-                          value={promoBonusCoins}
-                        />
-                        <input
-                          className="form-control"
-                          onChange={(e) => setPromoBonusPercent(e.target.value)}
-                          placeholder="+Foiz %"
-                          type="number"
-                          value={promoBonusPercent}
-                        />
-                        <input
-                          className="form-control"
-                          onChange={(e) => setPromoMaxUses(e.target.value)}
-                          placeholder="Limit"
-                          type="number"
-                          value={promoMaxUses}
-                        />
-                        <input
-                          className="form-control"
-                          onChange={(e) => setPromoDesc(e.target.value)}
-                          placeholder="Izoh"
-                          value={promoDesc}
-                        />
+                        <label className="adm-inline-field">
+                          <span>Promo-kod</span>
+                          <input
+                            className="form-control"
+                            onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                            placeholder="Kod (BAHOR25)"
+                            required
+                            value={promoCodeInput}
+                          />
+                        </label>
+                        <label className="adm-inline-field">
+                          <span>Bonus tanga</span>
+                          <input
+                            className="form-control"
+                            onChange={(e) => setPromoBonusCoins(e.target.value)}
+                            placeholder="+Tanga"
+                            type="number"
+                            value={promoBonusCoins}
+                          />
+                        </label>
+                        <label className="adm-inline-field">
+                          <span>Bonus foiz (%)</span>
+                          <input
+                            className="form-control"
+                            onChange={(e) => setPromoBonusPercent(e.target.value)}
+                            placeholder="+Foiz %"
+                            type="number"
+                            value={promoBonusPercent}
+                          />
+                        </label>
+                        <label className="adm-inline-field">
+                          <span>Ishlatish limiti</span>
+                          <input
+                            className="form-control"
+                            onChange={(e) => setPromoMaxUses(e.target.value)}
+                            placeholder="Limit"
+                            type="number"
+                            value={promoMaxUses}
+                          />
+                        </label>
+                        <label className="adm-inline-field">
+                          <span>Izoh</span>
+                          <input
+                            className="form-control"
+                            onChange={(e) => setPromoDesc(e.target.value)}
+                            placeholder="Izoh"
+                            value={promoDesc}
+                          />
+                        </label>
                         <button className="button button-primary" disabled={actionBusy} type="submit">
                           Qo‘shish
                         </button>
@@ -1863,6 +2070,29 @@ export function AdminPage() {
                         value={offerSearch}
                       />
                     </div>
+                    <button
+                      className="admin-action-pill"
+                      onClick={() =>
+                        downloadCsv(
+                          'swaply-takliflar',
+                          ['ID', 'O‘rgatadi', 'O‘rganmoqchi', 'Yo‘nalish', 'Shahar', 'Muallif', 'Username', 'Holat', 'Sana'],
+                          allOffers.map((o) => [
+                            o.id,
+                            o.canTeach,
+                            o.wantsToLearn,
+                            o.category || '',
+                            o.location || '',
+                            o.userName,
+                            o.userUsername,
+                            o.paused ? 'to‘xtatilgan' : 'faol',
+                            o.createdAt || '',
+                          ])
+                        )
+                      }
+                      type="button"
+                    >
+                      <Download size={14} /> <span>CSV</span>
+                    </button>
                   </div>
 
                   {selectedOfferIds.length > 0 && (
@@ -1977,6 +2207,7 @@ export function AdminPage() {
                           { id: 'pending', label: 'Kutilmoqda' },
                           { id: 'accepted', label: 'Qabul qilingan' },
                           { id: 'completed', label: 'Yakunlangan' },
+                          { id: 'declined', label: 'Rad etilgan' },
                           { id: 'cancelled', label: 'Bekor' },
                         ].map((f) => (
                           <button
@@ -1991,6 +2222,29 @@ export function AdminPage() {
                             {f.label}
                           </button>
                         ))}
+                        <button
+                          className="admin-action-pill"
+                          onClick={() =>
+                            downloadCsv(
+                              'swaply-almashuvlar',
+                              ['ID', 'Taklif', 'Taklif qilingan', 'Yuboruvchi', 'Qabul qiluvchi', 'Format', 'Holat', 'Yaratilgan', 'Yangilangan'],
+                              filteredSwaps.map((sw) => [
+                                sw.id,
+                                sw.offerCanTeach,
+                                sw.proposedSkill,
+                                sw.senderUsername,
+                                sw.receiverUsername,
+                                sw.format || '',
+                                sw.status,
+                                sw.createdAt,
+                                sw.updatedAt,
+                              ])
+                            )
+                          }
+                          type="button"
+                        >
+                          <Download size={14} /> <span>CSV</span>
+                        </button>
                       </div>
                     </div>
                     {filteredSwaps.length === 0 ? (
@@ -2018,7 +2272,7 @@ export function AdminPage() {
                                     <td>@{sw.senderUsername}</td>
                                     <td>@{sw.receiverUsername}</td>
                                     <td>{sw.proposedSkill} / {sw.offerCanTeach}</td>
-                                    <td>{sw.format || 'online'}</td>
+                                    <td>{{ online: 'Onlayn', offline: 'Oflayn', hybrid: 'Gibrid' }[sw.format || 'online'] || sw.format}</td>
                                     <td>
                                       <span
                                         className={`tx-status ${
@@ -2029,7 +2283,7 @@ export function AdminPage() {
                                               : 'pending'
                                         }`}
                                       >
-                                        {sw.status}
+                                        {SWAP_STATUS_LABELS[sw.status] || sw.status}
                                       </span>
                                     </td>
                                     <td>
@@ -2049,14 +2303,14 @@ export function AdminPage() {
                                         }
                                         value={sw.status}
                                       >
-                                        <option value="pending">pending</option>
-                                        <option value="accepted">accepted</option>
-                                        <option value="completed">completed</option>
-                                        <option value="declined">declined</option>
-                                        <option value="cancelled">cancelled</option>
+                                        <option value="pending">Kutilmoqda</option>
+                                        <option value="accepted">Qabul qilingan</option>
+                                        <option value="completed">Yakunlangan</option>
+                                        <option value="declined">Rad etilgan</option>
+                                        <option value="cancelled">Bekor qilingan</option>
                                       </select>
                                     </td>
-                                    <td className="tabular-nums">{new Date(sw.createdAt).toLocaleDateString('uz-UZ')}</td>
+                                    <td className="tabular-nums">{new Date(sw.createdAt).toLocaleDateString('ru-RU', { timeZone: 'Asia/Tashkent' })}</td>
                                   </tr>
                                 ))}
                             </tbody>
@@ -2148,6 +2402,30 @@ export function AdminPage() {
                         {item.label}
                       </button>
                     ))}
+                    <button
+                      className="admin-action-pill"
+                      onClick={() =>
+                        downloadCsv(
+                          'swaply-shikoyatlar',
+                          ['ID', 'Sabab', 'Tavsif', 'Shikoyatchi', 'Obyekt turi', 'Obyekt', 'Holat', 'Izoh', 'Sana'],
+                          filteredReports.map((r) => [
+                            r.id,
+                            r.reasonTitle,
+                            r.description,
+                            r.reporterUsername || '',
+                            r.targetType,
+                            r.targetUsername || r.targetName || r.targetId || '',
+                            r.status,
+                            r.resolutionNote || '',
+                            r.createdAt,
+                          ])
+                        )
+                      }
+                      style={{ marginLeft: 'auto' }}
+                      type="button"
+                    >
+                      <Download size={14} /> <span>CSV</span>
+                    </button>
                   </div>
 
                   <div className="admin-reports-list">
@@ -2276,7 +2554,7 @@ export function AdminPage() {
                             <tr key={msg.id}>
                               <td>{msg.senderName} (@{msg.senderUsername})</td>
                               <td>{msg.text}</td>
-                              <td className="tabular-nums">{new Date(msg.createdAt).toLocaleString('uz-UZ')}</td>
+                              <td className="tabular-nums">{new Date(msg.createdAt).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}</td>
                               <td>
                                 <button
                                   className="admin-delete-offer-btn"
@@ -2640,6 +2918,22 @@ export function AdminPage() {
                           value={logSearch}
                         />
                       </div>
+                      <select
+                        aria-label="Mas’ul xodim bo‘yicha filtr"
+                        className="form-control form-select adm-compact-select"
+                        onChange={(e) => {
+                          setLogActorFilter(e.target.value)
+                          setLogsPage(1)
+                        }}
+                        value={logActorFilter}
+                      >
+                        <option value="all">Barcha xodimlar</option>
+                        {logActors.map((a) => (
+                          <option key={a} value={a}>
+                            @{a}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         className="admin-action-pill"
                         onClick={() => {
@@ -2698,7 +2992,7 @@ export function AdminPage() {
                                   <td>{log.actorRole}</td>
                                   <td>{log.target}</td>
                                   <td>{log.details || '-'}</td>
-                                  <td className="tabular-nums">{new Date(log.createdAt).toLocaleString('uz-UZ')}</td>
+                                  <td className="tabular-nums">{new Date(log.createdAt).toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })}</td>
                                 </tr>
                               ))}
                           </tbody>
@@ -2868,55 +3162,54 @@ export function AdminPage() {
                   </section>
 
                   <section className="admin-panel-card surface-card">
-                    <div className="panel-card-header">
+                    <div className="panel-card-header" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                       <h3>
-                        <Megaphone size={16} /> Barcha a&apos;zolarga ommaviy bildirishnoma (Live Broadcast)
+                        <Database size={16} /> Zaxira nusxa va xabarnomalar
                       </h3>
                     </div>
-                    <form
-                      className="create-user-grid"
-                      onSubmit={async (e) => {
-                        e.preventDefault()
-                        const ok = await postAdminAction(
-                          {
-                            action: 'broadcastNotification',
-                            title: broadcastTitle,
-                            body: broadcastBody,
-                          },
-                          'Bildirishnoma barcha foydalanuvchilarga yuborildi'
-                        )
-                        if (ok) {
-                          setBroadcastTitle('')
-                          setBroadcastBody('')
-                        }
-                      }}
-                    >
-                      <div className="admin-field">
-                        <label>Sarlavha</label>
-                        <input
-                          className="form-control"
-                          onChange={(e) => setBroadcastTitle(e.target.value)}
-                          placeholder="Muhim yangilik"
-                          required
-                          value={broadcastTitle}
-                        />
-                      </div>
-                      <div className="admin-field" style={{ gridColumn: '1 / -1' }}>
-                        <label>Xabar matni</label>
-                        <input
-                          className="form-control"
-                          onChange={(e) => setBroadcastBody(e.target.value)}
-                          placeholder="Barcha foydalanuvchilarga jonli yetkaziladigan xabar..."
-                          required
-                          value={broadcastBody}
-                        />
-                      </div>
-                      <div className="admin-field">
-                        <button className="button button-primary" disabled={actionBusy} type="submit">
-                          <Bell size={14} /> Barchaga yuborish
-                        </button>
-                      </div>
-                    </form>
+                    <p className="adm-hint">
+                      Butun SQLite bazasini (foydalanuvchilar, takliflar, to‘lovlar, loglar) bitta faylga yuklab oling.
+                      Har bir yuklab olish audit logga yoziladi. Fayl maxfiy ma’lumotlarni o‘z ichiga oladi — ishonchli joyda saqlang.
+                    </p>
+                    <div className="adm-inline-actions">
+                      <button
+                        className="button button-primary"
+                        disabled={actionBusy}
+                        onClick={async () => {
+                          const token = localStorage.getItem('swaply_token')
+                          if (!token) return
+                          setActionBusy(true)
+                          try {
+                            const res = await fetch('/api/admin/backup', { headers: { Authorization: `Bearer ${token}` } })
+                            if (!res.ok) {
+                              const data = await res.json().catch(() => ({}))
+                              showToast(data.error || 'Zaxira nusxasini yuklab bo‘lmadi')
+                              return
+                            }
+                            const blob = await res.blob()
+                            const url = URL.createObjectURL(blob)
+                            const a = document.createElement('a')
+                            a.href = url
+                            a.download = `swaply-backup-${new Date().toISOString().slice(0, 10)}.sqlite`
+                            document.body.appendChild(a)
+                            a.click()
+                            a.remove()
+                            window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+                            showToast('Zaxira nusxa yuklab olindi')
+                          } catch {
+                            showToast('Server bilan bog‘lanishda xatolik')
+                          } finally {
+                            setActionBusy(false)
+                          }
+                        }}
+                        type="button"
+                      >
+                        <Download size={14} /> Bazani yuklab olish (.sqlite)
+                      </button>
+                      <button className="admin-action-pill" onClick={() => handleSelectTab('broadcast')} type="button">
+                        <Megaphone size={14} /> Xabarnomalar bo‘limiga o‘tish
+                      </button>
+                    </div>
                   </section>
                 </div>
               )}
@@ -2938,6 +3231,33 @@ export function AdminPage() {
         </aside>
       )}
       {isLoggedIn ? renderDashboard() : renderAuth()}
+      {isLoggedIn && (
+        <CommandPalette
+          commands={paletteCommands}
+          offers={(adminData?.users || []).flatMap((u) =>
+            (u.offers || []).map((o) => ({
+              id: o.id,
+              canTeach: o.canTeach,
+              wantsToLearn: o.wantsToLearn,
+              userUsername: u.username,
+            }))
+          )}
+          onClose={() => setPaletteOpen(false)}
+          onOpenOffer={openOffer}
+          onOpenUser={openUserProfile}
+          open={paletteOpen}
+          users={adminData?.users || []}
+        />
+      )}
+      {isLoggedIn && (
+        <UserDrawer
+          busy={actionBusy}
+          isMainAdmin={isMainAdmin}
+          onAction={postAdminAction}
+          onClose={() => setDrawerUserId(null)}
+          user={drawerUser}
+        />
+      )}
       {pendingDeleteOfferId && (
         <ConfirmActionModal
           busy={actionBusy}

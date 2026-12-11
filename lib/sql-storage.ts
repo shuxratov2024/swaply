@@ -32,7 +32,7 @@ export const SQLITE_FILE = process.env.SWAPLY_DB_PATH
 
 export const LEGACY_JSON_FILE = path.join(DATA_DIR, 'swaply.json')
 
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
 
 const globalForSql = globalThis as unknown as {
   __swaplySqlDb?: SqlDatabase
@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS users (
   telegram_id TEXT DEFAULT '',
   auth_provider TEXT DEFAULT 'email',
   last_claim_date TEXT DEFAULT NULL,
+  ban_reason TEXT DEFAULT '',
+  banned_until TEXT DEFAULT NULL,
+  admin_note TEXT DEFAULT '',
+  last_login_at TEXT DEFAULT NULL,
+  sessions_revoked_at TEXT DEFAULT NULL,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email));
@@ -316,6 +321,11 @@ function initSchema(db: SqlDatabase) {
     "ALTER TABLE users ADD COLUMN google_id TEXT DEFAULT ''",
     "ALTER TABLE users ADD COLUMN telegram_id TEXT DEFAULT ''",
     "ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'email'",
+    "ALTER TABLE users ADD COLUMN ban_reason TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN banned_until TEXT DEFAULT NULL",
+    "ALTER TABLE users ADD COLUMN admin_note TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT NULL",
+    "ALTER TABLE users ADD COLUMN sessions_revoked_at TEXT DEFAULT NULL",
     "CREATE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id)",
     "CREATE INDEX IF NOT EXISTS idx_users_telegram_id ON users(telegram_id)",
   ]
