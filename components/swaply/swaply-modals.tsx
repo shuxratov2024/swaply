@@ -117,7 +117,9 @@ export function AuthModal({
   const [loading, setLoading] = useState(false)
   const [providers, setProviders] = useState<OAuthProvidersState | null>(null)
   const [tgBusy, setTgBusy] = useState(false)
-  const tgContainerRef = useRef<HTMLDivElement | null>(null)
+  const [tgStep, setTgStep] = useState(false)
+  const [tgDigits, setTgDigits] = useState<string[]>(['', '', '', '', '', ''])
+  const tgRefs = useRef<Array<HTMLInputElement | null>>([])
 
   useEffect(() => {
     let active = true
@@ -132,59 +134,6 @@ export function AuthModal({
     }
   }, [])
 
-  useEffect(() => {
-    if (otpStep || mode === 'reset' || !providers?.telegram.enabled || !providers.telegram.botUsername) {
-      return
-    }
-
-    const w = window as unknown as {
-      onSwaplyTelegramAuth?: (tgUser: Record<string, unknown>) => void
-    }
-
-    w.onSwaplyTelegramAuth = async (tgUser: Record<string, unknown>) => {
-      setError('')
-      setTgBusy(true)
-      try {
-        const res = await fetch('/api/auth/telegram', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(tgUser),
-        })
-        const data = await res.json()
-        if (!res.ok || !data.user || !data.token) {
-          setError(data.error || 'Telegram orqali kirishda xatolik yuz berdi')
-          return
-        }
-        localStorage.setItem('swaply_token', data.token)
-        localStorage.setItem('swaply_user', JSON.stringify(data.user))
-        onDone(data.user, data.token)
-      } catch {
-        setError('Telegram kirishida serverga ulanib bo‘lmadi')
-      } finally {
-        setTgBusy(false)
-      }
-    }
-
-    const container = tgContainerRef.current
-    if (container) {
-      container.innerHTML = ''
-      const script = document.createElement('script')
-      script.async = true
-      script.src = 'https://telegram.org/js/telegram-widget.js?22'
-      script.setAttribute('data-telegram-login', providers.telegram.botUsername)
-      script.setAttribute('data-size', 'large')
-      script.setAttribute('data-radius', '10')
-      script.setAttribute('data-onauth', 'onSwaplyTelegramAuth(user)')
-      script.setAttribute('data-request-access', 'write')
-      container.appendChild(script)
-    }
-
-    return () => {
-      if (container) container.innerHTML = ''
-      delete w.onSwaplyTelegramAuth
-    }
-  }, [otpStep, mode, providers, onDone])
-
   function handleGoogleSignIn() {
     setError('')
     if (providers && !providers.google.enabled) {
@@ -197,20 +146,85 @@ export function AuthModal({
     window.location.href = `/api/auth/google?next=${encodeURIComponent(nextPath || '/')}`
   }
 
-  function handleTelegramFallbackClick() {
+  const tgBotUsername = providers?.telegram.botUsername || ''
+  const tgBotLink = tgBotUsername ? `https://t.me/${tgBotUsername}?start=login` : ''
+
+  function openTelegramStep() {
     setError('')
-    if (!providers?.telegram.enabled || !providers.telegram.botId) {
+    if (!providers?.telegram.enabled || !tgBotUsername) {
       setError(
-        'Telegram orqali kirish hali sozlanmagan. Admin Console → Google & Telegram bo‘limidan yoki .env faylidan TELEGRAM_BOT_USERNAME va TELEGRAM_BOT_TOKEN ni kiriting.'
+        'Telegram orqali kirish hali sozlanmagan. Admin Console → Google & Telegram bo‘limidan Bot Username va Bot Token ni kiriting.'
       )
       return
     }
-    const origin = window.location.origin
-    const returnTo = `${origin}${window.location.pathname}${window.location.search}`
-    const oauthUrl = `https://oauth.telegram.org/auth?bot_id=${encodeURIComponent(
-      providers.telegram.botId
-    )}&origin=${encodeURIComponent(origin)}&request_access=write&return_to=${encodeURIComponent(returnTo)}`
-    window.location.href = oauthUrl
+    setTgDigits(['', '', '', '', '', ''])
+    setTgStep(true)
+  }
+
+  function closeTelegramStep() {
+    setTgStep(false)
+    setTgDigits(['', '', '', '', '', ''])
+    setError('')
+  }
+
+  async function submitTelegramCode(code: string) {
+    if (tgBusy) return
+    if (code.length !== 6) {
+      setError('Botdan olingan 6 xonali kodni kiriting')
+      return
+    }
+    setError('')
+    setTgBusy(true)
+    try {
+      const res = await fetch('/api/auth/telegram/code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.user || !data.token) {
+        setError(data.error || 'Telegram orqali kirishda xatolik yuz berdi')
+        setTgDigits(['', '', '', '', '', ''])
+        tgRefs.current[0]?.focus()
+        return
+      }
+      localStorage.setItem('swaply_token', data.token)
+      localStorage.setItem('swaply_user', JSON.stringify(data.user))
+      onDone(data.user, data.token)
+    } catch {
+      setError('Serverga ulanib bo‘lmadi. Internetni tekshirib qayta urinib ko‘ring')
+    } finally {
+      setTgBusy(false)
+    }
+  }
+
+  function handleTgDigitChange(index: number, raw: string) {
+    const clean = raw.replace(/\D/g, '')
+    let next = [...tgDigits]
+    if (!clean) {
+      next[index] = ''
+      setTgDigits(next)
+      return
+    }
+    if (clean.length > 1) {
+      next = ['', '', '', '', '', '']
+      clean.slice(0, 6).split('').forEach((ch, idx) => {
+        next[idx] = ch
+      })
+      tgRefs.current[Math.min(clean.length, 5)]?.focus()
+    } else {
+      next[index] = clean
+      if (index < 5) tgRefs.current[index + 1]?.focus()
+    }
+    setTgDigits(next)
+    const full = next.join('')
+    if (full.length === 6) void submitTelegramCode(full)
+  }
+
+  function handleTgDigitKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Backspace' && !tgDigits[index] && index > 0) {
+      tgRefs.current[index - 1]?.focus()
+    }
   }
 
   useEffect(() => {
@@ -264,6 +278,8 @@ export function AuthModal({
 
   function resetOtpState() {
     setOtpStep(false)
+    setTgStep(false)
+    setTgDigits(['', '', '', '', '', ''])
     setOtpDigits(['', '', '', '', '', ''])
     setOtpInfoMsg('')
     setDevOtpHint('')
@@ -525,7 +541,9 @@ export function AuthModal({
   return (
     <ModalFrame
       description={
-        otpStep
+        tgStep
+          ? 'Telegram botimizdan bir martalik kod oling va shu yerga kiriting'
+          : otpStep
           ? 'Emailingizga yuborilgan 6 xonali tasdiqlash kodini kiriting'
           : mode === 'reset'
             ? 'Email manzilingizni kiriting — parolni tiklash uchun 6 xonali kod yuboramiz'
@@ -576,7 +594,7 @@ export function AuthModal({
         </button>
       </div>
 
-      {mode === 'login' && !otpStep && (
+      {mode === 'login' && !otpStep && !tgStep && (
         <div className="auth-method-toggle">
           <button
             className={`auth-method-pill ${loginMethod === 'otp' ? 'active' : ''}`}
@@ -604,6 +622,74 @@ export function AuthModal({
       {resetSuccessMsg && <div className="wallet-success-banner" style={{ marginTop: 10, marginBottom: 0 }}>{resetSuccessMsg}</div>}
       {error && <div className="auth-error">{error}</div>}
 
+      {tgStep ? (
+        <div className="tg-code-step">
+          <ol className="tg-code-steps">
+            <li>
+              <span className="tg-step-num">1</span>
+              <div>
+                <strong>Botni oching va «Start» bosing</strong>
+                <p>Bot sizga 6 xonali bir martalik kod yuboradi</p>
+              </div>
+            </li>
+            <li>
+              <span className="tg-step-num">2</span>
+              <div>
+                <strong>Kodni shu yerga kiriting</strong>
+                <p>Kod 5 daqiqa amal qiladi</p>
+              </div>
+            </li>
+          </ol>
+
+          <a className="telegram-button-fallback tg-open-bot-btn" href={tgBotLink} rel="noopener noreferrer" target="_blank">
+            <Send size={14} />
+            <span>@{tgBotUsername} botini ochish</span>
+            <ExternalLink size={13} />
+          </a>
+
+          <label className="form-label" style={{ textAlign: 'center', marginTop: 6 }}>
+            Botdan kelgan kod
+          </label>
+          <div className={`otp-inputs otp-inputs-6 ${tgBusy ? 'is-busy' : ''}`}>
+            {tgDigits.map((digit, idx) => (
+              <input
+                aria-label={`Kod raqami ${idx + 1}`}
+                autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                disabled={tgBusy}
+                inputMode="numeric"
+                key={idx}
+                maxLength={6}
+                onChange={(e) => handleTgDigitChange(idx, e.target.value)}
+                onKeyDown={(e) => handleTgDigitKeyDown(idx, e)}
+                ref={(el) => {
+                  tgRefs.current[idx] = el
+                }}
+                type="text"
+                value={digit}
+              />
+            ))}
+          </div>
+
+          <button
+            className="button button-primary auth-submit-btn"
+            disabled={tgBusy || tgDigits.join('').length !== 6}
+            onClick={() => submitTelegramCode(tgDigits.join(''))}
+            type="button"
+          >
+            {tgBusy ? <Loader2 className="spin-icon" size={15} /> : <LogIn size={15} />}
+            <span>{tgBusy ? 'Tekshirilmoqda...' : 'Kirish'}</span>
+          </button>
+
+          <div className="otp-actions-row">
+            <button className="otp-link-btn" onClick={closeTelegramStep} type="button">
+              ← Boshqa usul bilan kirish
+            </button>
+            <a className="otp-link-btn" href={tgBotLink} rel="noopener noreferrer" target="_blank">
+              Yangi kod olish
+            </a>
+          </div>
+        </div>
+      ) : (
       <form className="modal-form modern-auth-form" onSubmit={handleSubmit}>
         {otpStep ? (
           <div className="otp-verify-step">
@@ -952,8 +1038,9 @@ export function AuthModal({
           </>
         )}
       </form>
+      )}
 
-      {!otpStep && mode !== 'reset' && (
+      {!otpStep && !tgStep && mode !== 'reset' && (
         <>
           <div className="auth-divider">
             <span />
@@ -989,30 +1076,15 @@ export function AuthModal({
               <span>Google orqali kirish</span>
             </button>
 
-            {providers?.telegram.enabled ? (
-              <div className="telegram-auth-box">
-                <div className="telegram-widget-host" ref={tgContainerRef} />
-                <button
-                  className="telegram-button-fallback"
-                  disabled={loading || tgBusy}
-                  onClick={handleTelegramFallbackClick}
-                  type="button"
-                >
-                  {tgBusy ? <Loader2 className="spin-icon" size={15} /> : <Send size={14} />}
-                  <span>{tgBusy ? 'Telegram tasdiqlanmoqda...' : 'Telegram orqali kirish'}</span>
-                </button>
-              </div>
-            ) : (
-              <button
-                className="telegram-button-fallback"
-                disabled={loading || tgBusy}
-                onClick={handleTelegramFallbackClick}
-                type="button"
-              >
-                <Send size={14} />
-                <span>Telegram orqali kirish</span>
-              </button>
-            )}
+            <button
+              className="telegram-button-fallback"
+              disabled={loading || tgBusy}
+              onClick={openTelegramStep}
+              type="button"
+            >
+              <Send size={14} />
+              <span>Telegram orqali kirish</span>
+            </button>
           </div>
         </>
       )}

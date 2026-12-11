@@ -33,7 +33,7 @@ export const copy: Record<Locale, {
 }> = {
   UZ: {
     skillBarter: 'Skill Barter', offers: 'E’lonlar', howItWorks: 'Qanday ishlaydi', wallet: 'Hamyon', coinLabel: 'tanga', dailyBonus: 'Kunlik bonus', claimed: 'Olingan', signIn: 'Kirish', language: 'Tilni tanlang', addOffer: 'Taklif qo‘shish',
-    heroEyebrow: 'Bilim — eng yaxshi valyuta', heroTitle: 'Skilllarni pulsiz almashtir', heroBody: 'O‘z bilimingizni boshqalarning tajribasiga almashtiring. Hech qanday pul yo‘q — faqat vaqt va mahorat barteri.',
+    heroEyebrow: 'Bilim — eng yaxshi valyuta', heroTitle: 'Skillarni pulsiz almashtir', heroBody: 'O‘z bilimingizni boshqalarning tajribasiga almashtiring. Hech qanday pul yo‘q — faqat vaqt va mahorat barteri.',
     search: 'Qaysi skillni izlayapsiz?', all: 'Barchasi', categories: ['IT & Dasturlash', 'Ingliz tili / IELTS', 'UI/UX & 3D', 'Mobilografiya'], dailyCta: 'Kunlik tangani olish', addCta: 'Taklif qo‘shish',
     members: 'hamjamiyat a’zosi', exchanges: 'muvaffaqiyatli barter', activeOffers: 'faol taklif', availableNow: 'BUGUN FAOL', listings: 'Hamjamiyat takliflari', teach: 'QO‘LIMDAN KELADI', learn: 'MENGA KERAK', contact: 'Kontaktni ochish', contactUs: 'Biz bilan bog‘lanish', verified: 'Tasdiqlangan', noResults: 'Bu qidiruvga mos taklif topilmadi.',
   },

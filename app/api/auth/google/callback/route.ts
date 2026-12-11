@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import { NextRequest, NextResponse } from 'next/server'
-import { ensureDbReady, findOrCreateGoogleUser, getResolvedOAuthConfig } from '@/lib/db'
+import { ensureDbReady, findOrCreateGoogleUser, getResolvedOAuthConfig, recordUserLogin } from '@/lib/db'
 import { signToken } from '@/lib/auth'
 import { applyRateLimit, setSessionCookie } from '@/lib/api-helpers'
 import { getRequestOrigin, isHttpsRequest, sanitizeRedirectPath } from '@/lib/oauth'
@@ -138,6 +138,7 @@ export async function GET(request: NextRequest) {
       return redirectWithError(origin, nextPath, codeParam, request)
     }
 
+    recordUserLogin(result.user.id)
     const jwtToken = signToken({
       userId: result.user.id,
       email: result.user.email,

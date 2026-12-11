@@ -11,6 +11,11 @@ export async function GET(request: NextRequest) {
     const rl = applyRateLimit(request, { key: 'auth:me', maxNormal: 90, maxBot: 15, windowMs: 60_000 })
     if (rl) return rl
 
+    // Mehmon (tizimga kirmagan) foydalanuvchi uchun xato emas, shunchaki user: null
+    if (!extractRequestToken(request)) {
+      return NextResponse.json({ user: null }, { headers: { 'Cache-Control': 'private, no-store' } })
+    }
+
     const auth = await authenticateRequest(request, 'Token topilmadi')
     if (auth.error) return auth.error
 

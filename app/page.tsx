@@ -40,7 +40,13 @@ export default async function Page() {
         type="application/ld+json"
       />
       <SwaplyApp
-        announcement={settings.announcementEnabled ? settings.announcementText : undefined}
+        announcement={
+          settings.maintenanceMode
+            ? '🛠 Platformada texnik ishlar olib borilmoqda. Ko‘rish mumkin, lekin yangi amallar vaqtincha to‘xtatilgan.'
+            : settings.announcementEnabled
+              ? settings.announcementText
+              : undefined
+        }
         initialMembers={initialMembers}
         initialOffers={initialOffers}
         initialPagination={paginated.pagination}

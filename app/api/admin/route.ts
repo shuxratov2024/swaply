@@ -36,6 +36,15 @@ import {
   saveSmtpSettings,
   getMaskedOAuthSettings,
   saveOAuthSettings,
+  adminSetUserBan,
+  adminSetUserNote,
+  adminRevokeUserSessions,
+  adminSendUserNotification,
+  adminBroadcastToSegment,
+  resolveBroadcastAudience,
+  getAdminUserDetail,
+  getAdminAnalytics,
+  type BroadcastSegment,
   type UserRole,
   type SwapRequest,
 } from '@/lib/db'
@@ -51,10 +60,20 @@ const VALID_SWAP_STATUSES = new Set<SwapRequest['status']>([
   'cancelled',
 ])
 const VALID_ROLES = new Set<UserRole>(['admin', 'supporter', 'user'])
+const VALID_SEGMENTS = new Set<BroadcastSegment>([
+  'all',
+  'verified',
+  'unverified',
+  'staff',
+  'new7d',
+  'noOffers',
+  'inactive30d',
+  'username',
+])
 
 export async function GET(request: NextRequest) {
   try {
-    const rl = applyRateLimit(request, { key: 'admin:get', maxNormal: 60, maxBot: 5, windowMs: 60_000 })
+    const rl = applyRateLimit(request, { key: 'admin:get', maxNormal: 240, maxBot: 10, windowMs: 60_000 })
     if (rl) return rl
 
     const staffAuth = await requireStaff(request)
@@ -63,6 +82,32 @@ export async function GET(request: NextRequest) {
     await ensureDbReady()
     const { searchParams } = new URL(request.url)
     const query = searchParams.get('query') || ''
+    const view = searchParams.get('view')
+    const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
+
+    if (view === 'analytics') {
+      const days = Number(searchParams.get('days')) || 30
+      return NextResponse.json({ analytics: getAdminAnalytics(days) }, noStore)
+    }
+
+    if (view === 'user') {
+      const userId = Number(searchParams.get('userId'))
+      if (!Number.isInteger(userId)) {
+        return NextResponse.json({ error: 'userId kerak' }, { status: 400 })
+      }
+      const detail = getAdminUserDetail(userId)
+      if (!detail) return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 })
+      return NextResponse.json({ detail }, noStore)
+    }
+
+    if (view === 'audience') {
+      const segment = searchParams.get('segment') as BroadcastSegment
+      if (!VALID_SEGMENTS.has(segment)) {
+        return NextResponse.json({ error: 'Noto‘g‘ri segment' }, { status: 400 })
+      }
+      const audience = resolveBroadcastAudience(segment, searchParams.get('username') || undefined)
+      return NextResponse.json({ count: audience.length }, noStore)
+    }
 
     const stats = getAdminStats()
     const users = getAdminUsersList(query)
@@ -105,7 +150,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const rl = applyRateLimit(request, { key: 'admin:post', maxNormal: 40, maxBot: 3, windowMs: 60_000 })
+    const rl = applyRateLimit(request, { key: 'admin:post', maxNormal: 90, maxBot: 5, windowMs: 60_000 })
     if (rl) return rl
 
     const staffAuth = await requireStaff(request)
@@ -207,6 +252,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, verified: result.verified })
     }
 
+    if (action === 'setUserNote') {
+      const { userId, note } = parsed.data
+      if (typeof userId !== 'number' || !Number.isInteger(userId) || typeof note !== 'string') {
+        return NextResponse.json({ error: 'userId va eslatma kerak' }, { status: 400 })
+      }
+      const ok = adminSetUserNote(userId, note, actor)
+      if (!ok) return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'notifyUser') {
+      const { userId, title, body } = parsed.data
+      if (
+        typeof userId !== 'number' || !Number.isInteger(userId) ||
+        typeof title !== 'string' || title.trim().length < 2 ||
+        typeof body !== 'string' || body.trim().length < 2
+      ) {
+        return NextResponse.json({ error: 'Sarlavha va xabar matni majburiy' }, { status: 400 })
+      }
+      const ok = adminSendUserNotification(userId, { title, body }, actor)
+      if (!ok) return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 })
+      return NextResponse.json({ success: true })
+    }
+
     // Admin-only actions
     if (!actorIsAdmin) {
       return NextResponse.json(
@@ -297,6 +366,60 @@ export async function POST(request: NextRequest) {
       const result = toggleUserBanned(userId, actor)
       if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json({ success: true, banned: result.banned })
+    }
+
+    if (action === 'setBan') {
+      const { userId, banned, reason, days } = parsed.data
+      if (typeof userId !== 'number' || !Number.isInteger(userId) || typeof banned !== 'boolean') {
+        return NextResponse.json({ error: 'userId va banned kerak' }, { status: 400 })
+      }
+      const result = adminSetUserBan(
+        userId,
+        {
+          banned,
+          reason: typeof reason === 'string' ? reason : undefined,
+          days: typeof days === 'number' && Number.isFinite(days) ? days : undefined,
+        },
+        actor
+      )
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'revokeSessions') {
+      const { userId } = parsed.data
+      if (typeof userId !== 'number' || !Number.isInteger(userId)) {
+        return NextResponse.json({ error: 'userId kerak' }, { status: 400 })
+      }
+      const ok = adminRevokeUserSessions(userId, actor)
+      if (!ok) return NextResponse.json({ error: 'Foydalanuvchi topilmadi' }, { status: 404 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'broadcastSegment') {
+      const { title, body, segment, username } = parsed.data
+      if (
+        typeof title !== 'string' || title.trim().length < 2 ||
+        typeof body !== 'string' || body.trim().length < 2
+      ) {
+        return NextResponse.json({ error: 'Sarlavha va xabar matni majburiy' }, { status: 400 })
+      }
+      if (typeof segment !== 'string' || !VALID_SEGMENTS.has(segment as BroadcastSegment)) {
+        return NextResponse.json({ error: 'Noto‘g‘ri auditoriya segmenti' }, { status: 400 })
+      }
+      const sentCount = adminBroadcastToSegment(
+        {
+          title,
+          body,
+          segment: segment as BroadcastSegment,
+          username: typeof username === 'string' ? username : undefined,
+        },
+        actor
+      )
+      if (sentCount === 0) {
+        return NextResponse.json({ error: 'Tanlangan auditoriyada faol foydalanuvchi topilmadi' }, { status: 400 })
+      }
+      return NextResponse.json({ success: true, sentCount })
     }
 
     if (action === 'bulkBanUsers') {
