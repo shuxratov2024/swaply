@@ -205,3 +205,49 @@ body {
 
 /* Modal tavsifi ostidagi elementlarga yopishib qolmasin */
 .modal-heading #modal-description { margin-bottom: 8px; }
+
+/* ---------- Popup / dropdown / toast transitionlari ---------- */
+@keyframes swaply-pop-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.96); filter: blur(2px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes swaply-pop-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-4px) scale(.97); }
+}
+@keyframes swaply-sheet-in {
+  from { opacity: 0; transform: translateY(-12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes swaply-toast-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(12px) scale(.96); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Dropdownlar tugmadan "o'sib" chiqadi */
+  .popup-anim {
+    transform-origin: top right;
+    animation: swaply-pop-in .2s var(--ease-out-expo) both;
+  }
+  .header-search-dropdown.popup-anim { transform-origin: top center; }
+  .mobile-toolbox-panel.popup-anim { transform-origin: top center; animation: swaply-sheet-in .28s var(--ease-out-expo) both; }
+  .popup-anim.is-closing {
+    animation: swaply-pop-out .16s ease forwards;
+    pointer-events: none;
+  }
+  .mobile-toolbox-panel.popup-anim.is-closing { animation-duration: .22s; }
+
+  /* Toast yopilganda ham silliq yo'qoladi */
+  .toast-message.is-closing {
+    animation: swaply-toast-out .2s ease forwards;
+    pointer-events: none;
+  }
+
+  /* Hisob menyusi strelkasi ochilganda aylanadi */
+  .profile-chevron { transition: transform .25s var(--ease-spring); }
+  .profile-trigger[aria-expanded='true'] .profile-chevron { transform: rotate(180deg); }
+
+  /* Admin mobil menyusi fon qorong'ulashi */
+  .admin-mobile-backdrop { animation: swaply-fade .2s ease both; }
+}

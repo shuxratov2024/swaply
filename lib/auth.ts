@@ -56,6 +56,7 @@ export type JwtPayload = {
   userId: number
   email: string
   name: string
+  iat?: number
 }
 
 export function signToken(payload: JwtPayload): string {

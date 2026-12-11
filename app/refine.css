@@ -1,0 +1,189 @@
+/*
+ * Swaply — v0 uslubiga yaqin, sokin va toza ko'rinish.
+ * polish.css dan KEYIN import qilinadi va undagi "sakrovchi" effektlarni yumshatadi:
+ * gradient/glow o'rniga tekis ranglar, spring o'rniga oddiy ease-out, qisqa va tinch animatsiyalar.
+ */
+
+:root {
+  --ease-calm: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: var(--ease-calm);
+  --shadow-pop: 0 12px 32px rgb(8 18 12 / 45%), 0 2px 6px rgb(8 18 12 / 25%);
+}
+
+/* ---------- Tugmalar: tekis binafsha, glow yo'q, kattalashmaydi ---------- */
+.button,
+.wallet-pill,
+.wallet-bonus,
+.button-contact,
+.signin-trigger,
+.profile-trigger,
+.language-switcher button,
+.category-pill,
+.filter-button,
+.icon-button {
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s var(--ease-calm), opacity .18s ease;
+}
+.button:hover:not(:disabled) { transform: translateY(-1px); }
+.button:active:not(:disabled),
+.wallet-bonus:active:not(:disabled),
+.category-pill:active,
+.filter-button:active,
+.icon-button:active { transform: translateY(0) scale(.98) !important; }
+
+.button-primary,
+.wallet-bonus,
+.button-contact {
+  color: #fff;
+  border-color: transparent;
+  background: var(--violet);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 12%) inset, 0 4px 12px rgb(76 29 149 / 22%);
+}
+.button-primary:hover:not(:disabled),
+.wallet-bonus:not(:disabled):hover,
+.button-contact:hover {
+  background: var(--violet-hover);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 12%) inset, 0 6px 16px rgb(76 29 149 / 28%);
+  transform: translateY(-1px);
+}
+/* v0 dagidek: ikkinchi darajali asosiy tugma krem rangda */
+.button-cream {
+  color: var(--forest);
+  border-color: transparent;
+  background: var(--cream);
+  box-shadow: 0 4px 14px rgb(8 18 12 / 18%);
+}
+.button-cream:hover:not(:disabled) { color: var(--forest); background: #F1E7D2; border-color: transparent; box-shadow: 0 6px 18px rgb(8 18 12 / 22%); }
+
+.wallet-pill:hover { transform: none; border-color: rgb(232 220 196 / 28%); box-shadow: none; }
+.wallet-pill:hover .coin-icon { animation: none; }
+.signin-trigger:hover,
+.profile-trigger:hover,
+.language-switcher button:hover { transform: none; }
+
+/* ---------- Kartalar: yengil ko'tarilish, binafsha halqa yo'q ---------- */
+.offer-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgb(8 18 12 / 30%);
+}
+.offer-card:hover .card-avatar { transform: none; }
+.community-card:hover,
+.impact-card:hover { transform: none; box-shadow: none; }
+
+/* Hero: aylanuvchi orbita chalg'itardi — to'xtatamiz, kartalar sekin suzadi */
+.art-orbit.orbit-two { animation: none !important; }
+
+/* ---------- Modal oynalar ---------- */
+@keyframes refine-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes refine-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes refine-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes refine-dialog-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(4px) scale(.985); }
+}
+@keyframes refine-sheet-in {
+  from { opacity: .6; transform: translateY(100%); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes refine-sheet-out {
+  from { transform: none; }
+  to { transform: translateY(100%); }
+}
+
+.modal-backdrop {
+  background: rgb(8 18 12 / 62%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: refine-backdrop-in .2s ease-out both;
+}
+.modal-panel {
+  box-shadow: 0 24px 64px rgb(0 0 0 / 45%), 0 0 0 1px rgb(232 220 196 / 4%);
+  animation: refine-dialog-in .24s var(--ease-calm) both;
+}
+.modal-backdrop.modal-closing { animation: refine-backdrop-out .16s ease-in forwards; }
+.modal-backdrop.modal-closing .modal-panel { animation: refine-dialog-out .16s ease-in forwards; }
+
+.security-notice-backdrop { animation: refine-backdrop-in .2s ease-out both; }
+.security-notice-card {
+  box-shadow: 0 24px 64px rgb(0 0 0 / 45%);
+  animation: refine-dialog-in .24s var(--ease-calm) both;
+}
+
+/* Telefonda modal pastdan chiqadigan "sheet" bo'ladi */
+@media (max-width: 640px) {
+  .modal-panel { animation: refine-sheet-in .3s var(--ease-calm) both; }
+  .modal-backdrop.modal-closing .modal-panel { animation: refine-sheet-out .17s ease-in forwards; }
+}
+
+/* ---------- Dropdown va menyular ---------- */
+@keyframes refine-pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes refine-pop-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-2px) scale(.99); }
+}
+.header-search-dropdown,
+.notif-dropdown,
+.account-dropdown,
+.card-action-menu,
+.toolbox-notifs-box {
+  box-shadow: var(--shadow-pop);
+}
+.popup-anim { animation: refine-pop-in .16s var(--ease-calm) both; }
+.popup-anim.is-closing { animation: refine-pop-out .12s ease-in forwards; }
+.mobile-toolbox-panel.popup-anim { animation: refine-pop-in .2s var(--ease-calm) both; }
+.mobile-toolbox-panel.popup-anim.is-closing { animation: refine-pop-out .16s ease-in forwards; }
+
+/* ---------- Toast ---------- */
+@keyframes refine-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes refine-toast-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(6px); }
+}
+.toast-message {
+  box-shadow: var(--shadow-pop);
+  animation: refine-toast-in .22s var(--ease-calm) both;
+}
+.toast-message.is-closing { animation: refine-toast-out .18s ease-in forwards; }
+.toast-check { animation: none; }
+
+/* ---------- Harakatni kamaytirish ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal-panel, .popup-anim, .toast-message,
+  .security-notice-backdrop, .security-notice-card { animation-duration: .01ms !important; }
+}
+
+/* ---------- Qolgan gradient/glow joylar ---------- */
+.chat-quick-fab,
+.toolbox-tile.is-primary,
+.chat-bubble.is-mine,
+.pack-popular-badge.is-popular {
+  background: var(--violet);
+}
+.chat-quick-fab { box-shadow: 0 8px 22px rgb(8 18 12 / 40%); }
+.chat-quick-fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgb(8 18 12 / 45%); }
+.topbar-wrap { box-shadow: none; }
+
+/* ---------- Kichik joylashuv xatolari ---------- */
+/* O'z taklifingizda "Sizniki" belgisi bo'lganda joylashuv ikonasi matn ustiga tushib qolardi */
+.user-subline > span:not(.card-username-badge):not(.owner-badge) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+/* Formadagi "O'rgataman / O'rganmoqchiman" belgisi alohida qatorda turardi */
+.form-label:has(> .skill-label-mark) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+/* Footer skroll-animatsiyasi ba'zi brauzerlarda uni ko'rinmas qoldirardi */
+.site-footer { animation: none !important; }

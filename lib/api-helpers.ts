@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_SEC, verifyToken } from '@/lib/auth'
-import { ensureDbReady, findUserById, type User } from '@/lib/db'
+import { ensureDbReady, findUserById, getPlatformSettings, isTokenRevokedForUser, type User } from '@/lib/db'
 import {
   assessBotRisk,
   checkRateLimitWithBotProtection,
@@ -186,11 +186,41 @@ export async function authenticateRequest(
     }
   }
 
-  if (user.banned) {
+  if (isTokenRevokedForUser(user, payload.iat)) {
     return {
       error: NextResponse.json(
-        { error: 'Hisobingiz bloklangan. Ma’muriyat bilan bog‘laning' },
+        { error: 'Sessiya administrator tomonidan yakunlangan. Qaytadan tizimga kiring' },
+        { status: 401 }
+      ),
+    }
+  }
+
+  if (user.banned) {
+    const until = user.bannedUntil ? new Date(user.bannedUntil) : null
+    const untilText = until
+      ? ` (${until.toLocaleDateString('uz-UZ', { timeZone: 'Asia/Tashkent' })} gacha)`
+      : ''
+    const reasonText = user.banReason ? ` Sabab: ${user.banReason}` : ''
+    return {
+      error: NextResponse.json(
+        { error: `Hisobingiz bloklangan${untilText}.${reasonText} Ma’muriyat bilan bog‘laning` },
         { status: 403 }
+      ),
+    }
+  }
+
+  // Texnik ishlar rejimi: oddiy foydalanuvchilar ma'lumot o'zgartira olmaydi
+  const method = request.method.toUpperCase()
+  if (
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    !isStaffUser(user) &&
+    getPlatformSettings().maintenanceMode
+  ) {
+    return {
+      error: NextResponse.json(
+        { error: 'Platformada texnik ishlar olib borilmoqda. Birozdan so‘ng qayta urinib ko‘ring' },
+        { status: 503, headers: { 'Retry-After': '600' } }
       ),
     }
   }
