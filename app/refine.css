@@ -187,3 +187,11 @@
 }
 /* Footer skroll-animatsiyasi ba'zi brauzerlarda uni ko'rinmas qoldirardi */
 .site-footer { animation: none !important; }
+
+/* ---------- Kirish oynasi: bitta email-first oqim ---------- */
+.auth-social-first { margin-top: 4px; }
+.auth-social-first + .auth-divider { margin: 16px 0 12px; }
+.auth-alt-link { align-self: center; margin-top: 10px; }
+.auth-terms-note { display: block; text-align: center; line-height: 1.6; font-size: 10px; }
+.auth-terms-note a { color: rgb(232 220 196 / 72%); text-decoration: underline; text-underline-offset: 2px; }
+.auth-terms-note a:hover { color: var(--cream); }

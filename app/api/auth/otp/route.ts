@@ -4,6 +4,7 @@ import {
   ensureDbReady,
   createOtpChallenge,
   findUserByEmail,
+  getPlatformSettings,
   isUsernameAvailable,
   verifyOtpChallenge,
   recordUserLogin,
@@ -50,8 +51,18 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    const cleanPurpose: 'login' | 'register' | 'reset' =
+    // 'auto' = email-first oqim: hisob bor bo'lsa kirish kodi, bo'lmasa ro'yxatdan o'tish kodi
+    let cleanPurpose: 'login' | 'register' | 'reset' =
       purpose === 'register' ? 'register' : purpose === 'reset' ? 'reset' : 'login'
+    if (purpose === 'auto' && action === 'send') {
+      cleanPurpose = findUserByEmail(cleanEmail) ? 'login' : 'register'
+      if (cleanPurpose === 'register' && !getPlatformSettings().allowRegistrations) {
+        return NextResponse.json(
+          { error: 'Hozircha yangi ro‘yxatdan o‘tish vaqtincha yopilgan' },
+          { status: 403 }
+        )
+      }
+    }
 
     if (action === 'send') {
       const emailLimit = checkRateLimit(`otp-send:${cleanEmail}`, 5, 120_000)
@@ -113,6 +124,7 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
+        isNewUser: cleanPurpose === 'register',
         delivered: mailResult.delivered,
         message: mailResult.delivered
           ? `${cleanEmail} manziliga 6 xonali tasdiqlash kodi yuborildi!`

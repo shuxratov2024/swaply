@@ -361,7 +361,12 @@ export function Topbar({
             </div>
           )}
 
-          <button className="button button-primary nav-add" onClick={onAdd} type="button">
+          {/* Mehmon uchun asosiy tugma — "Ro'yxatdan o'tish"; "Taklif qo'shish" ikkinchi darajali */}
+          <button
+            className={`button ${isLoggedIn ? 'button-primary' : 'button-cream'} nav-add`}
+            onClick={onAdd}
+            type="button"
+          >
             <Plus aria-hidden="true" size={15} /> {text.addOffer}
           </button>
 
