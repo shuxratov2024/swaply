@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import {
   ensureDbReady,
@@ -85,7 +86,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    // Parol ixtiyoriy: email kod bilan ro'yxatdan o'tganda keyinroq "Parolni tiklash" orqali qo'yiladi
+    const hasPassword = typeof password === 'string' && password.length > 0
+    if (hasPassword && (password.length < 6 || password.length > 128)) {
       return NextResponse.json(
         { error: 'Parol 6 dan 128 tagacha belgidan iborat bo‘lishi kerak' },
         { status: 400 }
@@ -123,7 +126,10 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10)
+    const hashedPassword = await bcrypt.hash(
+      hasPassword ? password : crypto.randomBytes(32).toString('hex'),
+      10
+    )
 
     const newUser = createUser({
       name: name.trim(),

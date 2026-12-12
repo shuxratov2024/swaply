@@ -83,7 +83,12 @@ type OAuthProvidersState = {
   telegram: { enabled: boolean; botUsername: string; botId: string }
 }
 
-// ---------------- AUTH MODAL (LOGIN & REGISTER WITH 6-DIGIT EMAIL OTP) ----------------
+// ---------------- AUTH MODAL (BITTA EMAIL-FIRST OQIM: KIRISH VA RO'YXATDAN O'TISH) ----------------
+// 1) Telegram / Google / email. 2) Emailga kod keladi: hisob bo'lsa darhol kiradi,
+// yangi bo'lsa shu qadamda faqat ism va @username so'raladi. Parol ixtiyoriy (profilda emas,
+// "Parolni tiklash" orqali qo'yiladi), jins profil sozlamalarida.
+type AuthView = 'start' | 'code' | 'password' | 'reset' | 'telegram'
+
 export function AuthModal({
   onClose,
   onDone,
@@ -95,19 +100,18 @@ export function AuthModal({
   initialMode?: 'login' | 'register'
   authReason?: string
 }) {
-  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(initialMode)
-  const [loginMethod, setLoginMethod] = useState<'otp' | 'password'>('otp')
-  const [otpStep, setOtpStep] = useState(false)
+  const [view, setView] = useState<AuthView>('start')
+  const [isNewUser, setIsNewUser] = useState(false)
+  const [resetCodeSent, setResetCodeSent] = useState(false)
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', ''])
   const [otpInfoMsg, setOtpInfoMsg] = useState('')
   const [devOtpHint, setDevOtpHint] = useState('')
-  const [resetSuccessMsg, setResetSuccessMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
   const [resendCooldown, setResendCooldown] = useState(0)
   const otpRefs = useRef<Array<HTMLInputElement | null>>([])
 
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
-  const [gender, setGender] = useState<Gender>('other')
   const [honeypotWebsite, setHoneypotWebsite] = useState('')
   const [usernameStatus, setUsernameStatus] = useState<{ checking: boolean; available?: boolean; error?: string } | null>(null)
   const [email, setEmail] = useState('')
@@ -117,7 +121,6 @@ export function AuthModal({
   const [loading, setLoading] = useState(false)
   const [providers, setProviders] = useState<OAuthProvidersState | null>(null)
   const [tgBusy, setTgBusy] = useState(false)
-  const [tgStep, setTgStep] = useState(false)
   const [tgDigits, setTgDigits] = useState<string[]>(['', '', '', '', '', ''])
   const tgRefs = useRef<Array<HTMLInputElement | null>>([])
 
@@ -134,37 +137,39 @@ export function AuthModal({
     }
   }, [])
 
+  // Sozlanmagan usullar foydalanuvchiga ko'rsatilmaydi (yuklanayotganda joy saqlanadi)
+  const tgBotUsername = providers?.telegram.botUsername || ''
+  const tgBotLink = tgBotUsername ? `https://t.me/${tgBotUsername}?start=login` : ''
+  const showTelegram = providers === null || (providers.telegram.enabled && Boolean(tgBotUsername))
+  const showGoogle = providers === null || providers.google.enabled
+
+  function saveSession(data: { user: AuthUser; token: string }) {
+    localStorage.setItem('swaply_token', data.token)
+    localStorage.setItem('swaply_user', JSON.stringify(data.user))
+    onDone(data.user, data.token)
+  }
+
+  function goTo(next: AuthView) {
+    setView(next)
+    setError('')
+    setOtpDigits(['', '', '', '', '', ''])
+    setTgDigits(['', '', '', '', '', ''])
+    setDevOtpHint('')
+    setOtpInfoMsg('')
+    setResetCodeSent(false)
+    if (next !== 'password') setSuccessMsg('')
+  }
+
   function handleGoogleSignIn() {
     setError('')
-    if (providers && !providers.google.enabled) {
-      setError(
-        'Google orqali kirish hali sozlanmagan. Admin Console → Google & Telegram bo‘limidan yoki .env faylidan GOOGLE_CLIENT_ID va GOOGLE_CLIENT_SECRET ni kiriting.'
-      )
-      return
-    }
+    if (providers && !providers.google.enabled) return
     const nextPath = `${window.location.pathname}${window.location.search}`
     window.location.href = `/api/auth/google?next=${encodeURIComponent(nextPath || '/')}`
   }
 
-  const tgBotUsername = providers?.telegram.botUsername || ''
-  const tgBotLink = tgBotUsername ? `https://t.me/${tgBotUsername}?start=login` : ''
-
   function openTelegramStep() {
-    setError('')
-    if (!providers?.telegram.enabled || !tgBotUsername) {
-      setError(
-        'Telegram orqali kirish hali sozlanmagan. Admin Console → Google & Telegram bo‘limidan Bot Username va Bot Token ni kiriting.'
-      )
-      return
-    }
-    setTgDigits(['', '', '', '', '', ''])
-    setTgStep(true)
-  }
-
-  function closeTelegramStep() {
-    setTgStep(false)
-    setTgDigits(['', '', '', '', '', ''])
-    setError('')
+    if (providers && !showTelegram) return
+    goTo('telegram')
   }
 
   async function submitTelegramCode(code: string) {
@@ -188,9 +193,7 @@ export function AuthModal({
         tgRefs.current[0]?.focus()
         return
       }
-      localStorage.setItem('swaply_token', data.token)
-      localStorage.setItem('swaply_user', JSON.stringify(data.user))
-      onDone(data.user, data.token)
+      saveSession(data)
     } catch {
       setError('Serverga ulanib bo‘lmadi. Internetni tekshirib qayta urinib ko‘ring')
     } finally {
@@ -198,24 +201,33 @@ export function AuthModal({
     }
   }
 
-  function handleTgDigitChange(index: number, raw: string) {
+  function spreadDigits(
+    current: string[],
+    index: number,
+    raw: string,
+    refs: React.MutableRefObject<Array<HTMLInputElement | null>>
+  ): string[] {
     const clean = raw.replace(/\D/g, '')
-    let next = [...tgDigits]
+    let next = [...current]
     if (!clean) {
       next[index] = ''
-      setTgDigits(next)
-      return
+      return next
     }
     if (clean.length > 1) {
       next = ['', '', '', '', '', '']
       clean.slice(0, 6).split('').forEach((ch, idx) => {
         next[idx] = ch
       })
-      tgRefs.current[Math.min(clean.length, 5)]?.focus()
+      refs.current[Math.min(clean.length, 5)]?.focus()
     } else {
       next[index] = clean
-      if (index < 5) tgRefs.current[index + 1]?.focus()
+      if (index < 5) refs.current[index + 1]?.focus()
     }
+    return next
+  }
+
+  function handleTgDigitChange(index: number, raw: string) {
+    const next = spreadDigits(tgDigits, index, raw, tgRefs)
     setTgDigits(next)
     const full = next.join('')
     if (full.length === 6) void submitTelegramCode(full)
@@ -233,9 +245,9 @@ export function AuthModal({
     return () => window.clearTimeout(t)
   }, [resendCooldown])
 
-  // Username qoidalarini jonli tekshirish (debounced)
+  // Username qoidalarini jonli tekshirish (debounced) — faqat yangi hisob yaratilayotganda
   useEffect(() => {
-    if (mode !== 'register' || !username.trim()) {
+    if (!isNewUser || view !== 'code' || !username.trim()) {
       setUsernameStatus(null)
       return
     }
@@ -274,44 +286,14 @@ export function AuthModal({
     }, 350)
 
     return () => clearTimeout(timer)
-  }, [username, mode])
-
-  function resetOtpState() {
-    setOtpStep(false)
-    setTgStep(false)
-    setTgDigits(['', '', '', '', '', ''])
-    setOtpDigits(['', '', '', '', '', ''])
-    setOtpInfoMsg('')
-    setDevOtpHint('')
-    setResetSuccessMsg('')
-    setError('')
-  }
+  }, [username, isNewUser, view])
 
   function handleOtpChange(index: number, raw: string) {
-    const clean = raw.replace(/\D/g, '')
-    if (!clean) {
-      const next = [...otpDigits]
-      next[index] = ''
-      setOtpDigits(next)
-      return
-    }
-    if (clean.length > 1) {
-      const chars = clean.slice(0, 6).split('')
-      const next = ['', '', '', '', '', '']
-      chars.forEach((ch, idx) => {
-        next[idx] = ch
-      })
-      setOtpDigits(next)
-      const focusIdx = Math.min(chars.length, 5)
-      otpRefs.current[focusIdx]?.focus()
-      return
-    }
-    const next = [...otpDigits]
-    next[index] = clean
+    const next = spreadDigits(otpDigits, index, raw, otpRefs)
     setOtpDigits(next)
-    if (index < 5) {
-      otpRefs.current[index + 1]?.focus()
-    }
+    // Mavjud hisob uchun 6 raqam to'lishi bilan avtomatik kiradi
+    const full = next.join('')
+    if (view === 'code' && !isNewUser && full.length === 6) void verifyLogin(full)
   }
 
   function handleOtpKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
@@ -320,26 +302,26 @@ export function AuthModal({
     }
   }
 
-  async function requestOtp(purpose: 'login' | 'register' | 'reset') {
+  async function sendCode(purpose: 'auto' | 'reset') {
     setError('')
     setLoading(true)
     try {
       const res = await fetch('/api/auth/otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'send',
-          email: email.trim(),
-          purpose,
-          ...(purpose === 'register' ? { username: username.trim().replace(/^@/, '') } : {}),
-        }),
+        body: JSON.stringify({ action: 'send', email: email.trim(), purpose }),
       })
       const data = await res.json()
       if (!res.ok) {
         setError(data.error || 'Kod yuborishda xatolik')
         return false
       }
-      setOtpStep(true)
+      if (purpose === 'auto') {
+        setIsNewUser(Boolean(data.isNewUser))
+        setView('code')
+      } else {
+        setResetCodeSent(true)
+      }
       setOtpDigits(['', '', '', '', '', ''])
       setOtpInfoMsg(data.message || `${email.trim()} ga 6 xonali kod yuborildi`)
       setDevOtpHint(data.devOtp ? String(data.devOtp) : '')
@@ -354,11 +336,92 @@ export function AuthModal({
     }
   }
 
+  async function verifyLogin(code: string) {
+    if (loading) return
+    setError('')
+    setLoading(true)
+    try {
+      const res = await fetch('/api/auth/otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify', purpose: 'login', email: email.trim(), code }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error || 'Kod noto‘g‘ri')
+        setOtpDigits(['', '', '', '', '', ''])
+        window.setTimeout(() => otpRefs.current[0]?.focus(), 60)
+        return
+      }
+      saveSession(data)
+    } catch {
+      setError('Serverga ulanishda xatolik yuz berdi')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function createAccount(code: string) {
+    const cleanUsername = username.trim().replace(/^@/, '')
+    if (name.trim().length < 2) {
+      setError('Ismingizni kiriting (kamida 2 ta harf)')
+      return
+    }
+    if (cleanUsername.length < 3) {
+      setError('Username kamida 3 ta belgidan iborat bo‘lishi kerak')
+      return
+    }
+    if (usernameStatus && usernameStatus.available === false) {
+      setError(usernameStatus.error || 'Bu username band, boshqasini tanlang')
+      return
+    }
+    setLoading(true)
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          username: cleanUsername,
+          email: email.trim(),
+          otpCode: code,
+          ...(honeypotWebsite ? { website: honeypotWebsite } : {}),
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error || 'Xatolik yuz berdi')
+        return
+      }
+      saveSession(data)
+    } catch {
+      setError('Serverga ulanishda xatolik yuz berdi')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
 
-    if (mode === 'login' && loginMethod === 'password') {
+    if (view === 'start') {
+      await sendCode('auto')
+      return
+    }
+
+    if (view === 'code') {
+      const code = otpDigits.join('')
+      if (!/^\d{6}$/.test(code)) {
+        setError('Emailingizga yuborilgan 6 xonali kodni to‘liq kiriting')
+        return
+      }
+      if (isNewUser) await createAccount(code)
+      else await verifyLogin(code)
+      return
+    }
+
+    if (view === 'password') {
       if (password.length < 6) {
         setError('Parol kamida 6 ta belgidan iborat bo‘lishi kerak')
         return
@@ -375,9 +438,7 @@ export function AuthModal({
           setError(data.error || 'Kirishda xatolik')
           return
         }
-        localStorage.setItem('swaply_token', data.token)
-        localStorage.setItem('swaply_user', JSON.stringify(data.user))
-        onDone(data.user, data.token)
+        saveSession(data)
       } catch {
         setError('Serverga ulanishda xatolik yuz berdi')
       } finally {
@@ -386,47 +447,9 @@ export function AuthModal({
       return
     }
 
-    if (mode === 'login' && loginMethod === 'otp') {
-      if (!otpStep) {
-        await requestOtp('login')
-        return
-      }
-      const code = otpDigits.join('')
-      if (!/^\d{6}$/.test(code)) {
-        setError('6 xonali raqamli tasdiqlash kodini to‘liq kiriting')
-        return
-      }
-      setLoading(true)
-      try {
-        const res = await fetch('/api/auth/otp', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'verify',
-            purpose: 'login',
-            email: email.trim(),
-            code,
-          }),
-        })
-        const data = await res.json()
-        if (!res.ok) {
-          setError(data.error || 'Kod noto‘g‘ri')
-          return
-        }
-        localStorage.setItem('swaply_token', data.token)
-        localStorage.setItem('swaply_user', JSON.stringify(data.user))
-        onDone(data.user, data.token)
-      } catch {
-        setError('Serverga ulanishda xatolik yuz berdi')
-      } finally {
-        setLoading(false)
-      }
-      return
-    }
-
-    if (mode === 'reset') {
-      if (!otpStep) {
-        await requestOtp('reset')
+    if (view === 'reset') {
+      if (!resetCodeSent) {
+        await sendCode('reset')
         return
       }
       const code = otpDigits.join('')
@@ -442,17 +465,12 @@ export function AuthModal({
         setError('Kiritilgan parollar bir-biriga mos kelmaydi')
         return
       }
-
       setLoading(true)
       try {
         const res = await fetch('/api/auth/reset-password', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: email.trim(),
-            otpCode: code,
-            newPassword: password,
-          }),
+          body: JSON.stringify({ email: email.trim(), otpCode: code, newPassword: password }),
         })
         const data = await res.json()
         if (!res.ok) {
@@ -461,168 +479,138 @@ export function AuthModal({
         }
         setPassword('')
         setConfirmPassword('')
-        setOtpStep(false)
-        setOtpDigits(['', '', '', '', '', ''])
-        setDevOtpHint('')
-        setMode('login')
-        setLoginMethod('password')
-        setResetSuccessMsg(data.message || 'Parol yangilandi! Endi yangi parol bilan kiring.')
+        goTo('password')
+        setSuccessMsg(data.message || 'Parol saqlandi! Endi shu parol bilan kiring.')
       } catch {
         setError('Serverga ulanishda xatolik yuz berdi')
       } finally {
         setLoading(false)
       }
-      return
-    }
-
-    // Register flow (with 6-digit email OTP)
-    if (!otpStep) {
-      const cleanUsername = username.trim().replace(/^@/, '')
-      if (cleanUsername.length < 3) {
-        setError('Username kamida 3 ta belgidan iborat bo‘lishi kerak')
-        return
-      }
-      if (cleanUsername.startsWith('.') || cleanUsername.startsWith('_') || cleanUsername.endsWith('.') || cleanUsername.endsWith('_')) {
-        setError('Username boshida yoki oxirida nuqta (.) yoki tagchiziq (_) bo‘lishi mumkin emas!')
-        return
-      }
-      if (usernameStatus && !usernameStatus.available) {
-        setError(usernameStatus.error || 'Bu username band, boshqasini tanlang')
-        return
-      }
-      if (password.length < 6) {
-        setError('Parol kamida 6 ta belgidan iborat bo‘lishi kerak')
-        return
-      }
-      if (password !== confirmPassword) {
-        setError('Kiritilgan parollar bir-biriga mos kelmaydi')
-        return
-      }
-      await requestOtp('register')
-      return
-    }
-
-    const code = otpDigits.join('')
-    if (!/^\d{6}$/.test(code)) {
-      setError('Emailingizga yuborilgan 6 xonali kodni kiriting')
-      return
-    }
-
-    setLoading(true)
-    try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          username: username.trim().replace(/^@/, ''),
-          gender,
-          email: email.trim(),
-          password,
-          otpCode: code,
-          ...(honeypotWebsite ? { website: honeypotWebsite } : {}),
-        }),
-      })
-      const data = await response.json()
-      if (!response.ok) {
-        setError(data.error || 'Xatolik yuz berdi')
-        return
-      }
-      localStorage.setItem('swaply_token', data.token)
-      localStorage.setItem('swaply_user', JSON.stringify(data.user))
-      onDone(data.user, data.token)
-    } catch {
-      setError('Serverga ulanishda xatolik yuz berdi')
-    } finally {
-      setLoading(false)
     }
   }
 
+  const title =
+    view === 'reset'
+      ? 'Parol o‘rnatish'
+      : view === 'code' && isNewUser
+        ? 'Hisob yaratish'
+        : view === 'start' && initialMode === 'register'
+          ? 'Ro‘yxatdan o‘tish'
+          : 'Swaply’ga kirish'
+
+  const description =
+    view === 'telegram'
+      ? 'Telegram botimizdan bir martalik kod oling va shu yerga kiriting'
+      : view === 'code'
+        ? isNewUser
+          ? 'Bu email bilan hisob yo‘q, yangisini ochamiz. Kodni kiriting, ism va @username tanlang.'
+          : 'Emailingizga yuborilgan 6 xonali kodni kiriting'
+        : view === 'password'
+          ? 'Email yoki @username va parolingiz bilan kiring'
+          : view === 'reset'
+            ? 'Emailingizga kod yuboramiz, keyin yangi parol o‘rnatasiz'
+            : 'Hisobingiz bo‘lsa kirasiz, bo‘lmasa yangisi ochiladi. Yangi a’zolarga +5 bepul tanga.'
+
+  const otpInputs = (
+    <div className="otp-inputs otp-inputs-6">
+      {otpDigits.map((digit, idx) => (
+        <input
+          aria-label={`Kod raqami ${idx + 1}`}
+          autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+          disabled={loading && !isNewUser}
+          inputMode="numeric"
+          key={idx}
+          maxLength={6}
+          onChange={(e) => handleOtpChange(idx, e.target.value)}
+          onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+          ref={(el) => {
+            otpRefs.current[idx] = el
+          }}
+          type="text"
+          value={digit}
+        />
+      ))}
+    </div>
+  )
+
+  const sentBanner = (
+    <>
+      <div className="otp-sent-banner">
+        <Mail size={15} />
+        <span>{otpInfoMsg}</span>
+      </div>
+      {devOtpHint && (
+        <div className="otp-dev-hint">
+          Lokal test kodi (SMTP sozlanmagan): <strong>{devOtpHint}</strong>
+        </div>
+      )}
+    </>
+  )
+
   return (
-    <ModalFrame
-      description={
-        tgStep
-          ? 'Telegram botimizdan bir martalik kod oling va shu yerga kiriting'
-          : otpStep
-          ? 'Emailingizga yuborilgan 6 xonali tasdiqlash kodini kiriting'
-          : mode === 'reset'
-            ? 'Email manzilingizni kiriting — parolni tiklash uchun 6 xonali kod yuboramiz'
-            : mode === 'login'
-              ? 'Email orqali 6 xonali kod bilan yoki parol bilan hisobingizga kiring'
-              : 'Swaply hamjamiyatiga qo‘shiling va +5 bepul tanga oling'
-      }
-      onClose={onClose}
-      size="narrow"
-      title={
-        mode === 'reset'
-          ? 'Parolni tiklash'
-          : mode === 'login'
-            ? 'Tizimga kirish'
-            : 'Ro‘yxatdan o‘tish'
-      }
-    >
-      {authReason && (
+    <ModalFrame description={description} onClose={onClose} size="narrow" title={title}>
+      {authReason && view === 'start' && (
         <div className="auth-reason-banner">
           <Sparkles aria-hidden="true" size={16} />
           <span>{authReason}</span>
         </div>
       )}
 
-      {/* Segmented Mode Switcher */}
-      <div className="auth-mode-segmented">
-        <button
-          className={`auth-segment-btn ${mode === 'login' ? 'active' : ''}`}
-          onClick={() => {
-            setMode('login')
-            resetOtpState()
-          }}
-          type="button"
-        >
-          <LogIn size={14} />
-          <span>Kirish</span>
-        </button>
-        <button
-          className={`auth-segment-btn ${mode === 'register' ? 'active' : ''}`}
-          onClick={() => {
-            setMode('register')
-            resetOtpState()
-          }}
-          type="button"
-        >
-          <UserPlus size={14} />
-          <span>Ro‘yxatdan o‘tish</span>
-        </button>
-      </div>
+      {successMsg && <div className="wallet-success-banner" style={{ marginTop: 10, marginBottom: 0 }}>{successMsg}</div>}
+      {error && <div className="auth-error" role="alert">{error}</div>}
 
-      {mode === 'login' && !otpStep && !tgStep && (
-        <div className="auth-method-toggle">
-          <button
-            className={`auth-method-pill ${loginMethod === 'otp' ? 'active' : ''}`}
-            onClick={() => {
-              setLoginMethod('otp')
-              setError('')
-            }}
-            type="button"
-          >
-            Email (6 xonali kod)
-          </button>
-          <button
-            className={`auth-method-pill ${loginMethod === 'password' ? 'active' : ''}`}
-            onClick={() => {
-              setLoginMethod('password')
-              setError('')
-            }}
-            type="button"
-          >
-            Parol bilan
-          </button>
-        </div>
+      {view === 'start' && (showTelegram || showGoogle) && (
+        <>
+          <div className="social-auth-stack auth-social-first">
+            {showTelegram && (
+              <button
+                className="telegram-button-fallback"
+                disabled={loading || tgBusy}
+                onClick={openTelegramStep}
+                type="button"
+              >
+                <Send size={14} />
+                <span>Telegram orqali davom etish</span>
+              </button>
+            )}
+            {showGoogle && (
+              <button
+                className="google-button social-google-btn"
+                disabled={loading || tgBusy}
+                onClick={handleGoogleSignIn}
+                type="button"
+              >
+                <svg aria-hidden="true" className="social-google-svg" height="17" viewBox="0 0 24 24" width="17">
+                  <path
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    fill="#4285F4"
+                  />
+                  <path
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    fill="#34A853"
+                  />
+                  <path
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                    fill="#FBBC05"
+                  />
+                  <path
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    fill="#EA4335"
+                  />
+                </svg>
+                <span>Google orqali davom etish</span>
+              </button>
+            )}
+          </div>
+          <div className="auth-divider">
+            <span />
+            yoki email bilan
+            <span />
+          </div>
+        </>
       )}
 
-      {resetSuccessMsg && <div className="wallet-success-banner" style={{ marginTop: 10, marginBottom: 0 }}>{resetSuccessMsg}</div>}
-      {error && <div className="auth-error">{error}</div>}
-
-      {tgStep ? (
+      {view === 'telegram' ? (
         <div className="tg-code-step">
           <ol className="tg-code-steps">
             <li>
@@ -681,7 +669,7 @@ export function AuthModal({
           </button>
 
           <div className="otp-actions-row">
-            <button className="otp-link-btn" onClick={closeTelegramStep} type="button">
+            <button className="otp-link-btn" onClick={() => goTo('start')} type="button">
               ← Boshqa usul bilan kirish
             </button>
             <a className="otp-link-btn" href={tgBotLink} rel="noopener noreferrer" target="_blank">
@@ -690,408 +678,260 @@ export function AuthModal({
           </div>
         </div>
       ) : (
-      <form className="modal-form modern-auth-form" onSubmit={handleSubmit}>
-        {otpStep ? (
-          <div className="otp-verify-step">
-            <div className="otp-sent-banner">
-              <Mail size={15} />
-              <span>{otpInfoMsg}</span>
-            </div>
+        <form className="modal-form modern-auth-form" onSubmit={handleSubmit}>
+          {view === 'code' ? (
+            <div className="otp-verify-step">
+              {sentBanner}
 
-            {devOtpHint && (
-              <div className="otp-dev-hint">
-                Lokal test kodi (SMTP sozlanmagan): <strong>{devOtpHint}</strong>
+              <label className="form-label" style={{ textAlign: 'center', marginTop: 8 }}>
+                6 xonali tasdiqlash kodi
+              </label>
+              {otpInputs}
+
+              <div className="otp-actions-row">
+                <button className="otp-link-btn" onClick={() => goTo('start')} type="button">
+                  ← Emailni o‘zgartirish
+                </button>
+                <button
+                  className="otp-link-btn"
+                  disabled={resendCooldown > 0 || loading}
+                  onClick={() => sendCode('auto')}
+                  type="button"
+                >
+                  {resendCooldown > 0 ? `Qayta yuborish (${resendCooldown}s)` : 'Kodni qayta yuborish'}
+                </button>
               </div>
-            )}
 
-            <label className="form-label" style={{ textAlign: 'center', marginTop: 8 }}>
-              6 xonali tasdiqlash kodi
-            </label>
-            <div className="otp-inputs otp-inputs-6">
-              {otpDigits.map((digit, idx) => (
-                <input
-                  aria-label={`Kod raqami ${idx + 1}`}
-                  inputMode="numeric"
-                  key={idx}
-                  maxLength={6}
-                  onChange={(e) => handleOtpChange(idx, e.target.value)}
-                  onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                  ref={(el) => {
-                    otpRefs.current[idx] = el
-                  }}
-                  type="text"
-                  value={digit}
-                />
-              ))}
-            </div>
+              {isNewUser && (
+                <>
+                  <div className="form-group-modern" style={{ marginTop: 6 }}>
+                    <label className="form-label" htmlFor="auth-name">
+                      Ismingiz
+                    </label>
+                    <div className="input-with-icon">
+                      <User className="field-icon" size={15} />
+                      <input
+                        autoComplete="name"
+                        className="form-control"
+                        id="auth-name"
+                        maxLength={48}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Masalan: Dilshod Karimov"
+                        required
+                        type="text"
+                        value={name}
+                      />
+                    </div>
+                  </div>
 
-            <div className="otp-actions-row">
-              <button
-                className="otp-link-btn"
-                onClick={() => resetOtpState()}
-                type="button"
-              >
-                ← Emailni o‘zgartirish
-              </button>
-              <button
-                className="otp-link-btn"
-                disabled={resendCooldown > 0 || loading}
-                onClick={() => requestOtp(mode)}
-                type="button"
-              >
-                {resendCooldown > 0 ? `Qayta yuborish (${resendCooldown}s)` : 'Kodni qayta yuborish'}
-              </button>
-            </div>
-
-            {mode === 'reset' && (
-              <>
-                <div className="form-group-modern" style={{ marginTop: 6 }}>
-                  <label className="form-label" htmlFor="reset-new-password">
-                    Yangi parol *
-                  </label>
+                  <div className="form-group-modern">
+                    <div className="label-with-hint">
+                      <label className="form-label" htmlFor="auth-username">
+                        @username
+                      </label>
+                      <small className="hint-text">a-z, 0-9, . va _</small>
+                    </div>
+                    <div className="username-field-wrap">
+                      <span className="username-prefix">@</span>
+                      <input
+                        autoCapitalize="none"
+                        autoComplete="username"
+                        className={`form-control username-input ${
+                          usernameStatus?.available === true
+                            ? 'input-valid'
+                            : usernameStatus?.available === false
+                            ? 'input-invalid'
+                            : ''
+                        }`}
+                        id="auth-username"
+                        maxLength={24}
+                        onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))}
+                        placeholder="dilshod.uz"
+                        required
+                        spellCheck={false}
+                        type="text"
+                        value={username}
+                      />
+                      {usernameStatus?.checking && (
+                        <span className="username-status-icon">
+                          <Loader2 className="animate-spin" size={14} />
+                        </span>
+                      )}
+                      {usernameStatus?.available === true && (
+                        <span className="username-status-icon status-ok" title="Username bo‘sh">
+                          <Check size={14} />
+                        </span>
+                      )}
+                      {usernameStatus?.available === false && (
+                        <span className="username-status-icon status-bad" title={usernameStatus.error}>
+                          <X size={14} />
+                        </span>
+                      )}
+                    </div>
+                    {usernameStatus?.error && <small className="username-hint-error">{usernameStatus.error}</small>}
+                    {usernameStatus?.available && <small className="username-hint-ok">Bu username bo‘sh</small>}
+                  </div>
                   <input
+                    aria-hidden="true"
+                    autoComplete="off"
+                    name="website"
+                    onChange={(e) => setHoneypotWebsite(e.target.value)}
+                    style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, opacity: 0 }}
+                    tabIndex={-1}
+                    type="text"
+                    value={honeypotWebsite}
+                  />
+                </>
+              )}
+
+              <button className="button button-primary auth-submit-btn" disabled={loading} type="submit">
+                {loading ? (
+                  <>
+                    <Loader2 className="animate-spin" size={15} /> Tekshirilmoqda...
+                  </>
+                ) : isNewUser ? (
+                  <>
+                    Hisob yaratish (+5 tanga) <ArrowUpRight size={15} />
+                  </>
+                ) : (
+                  <>
+                    Kirish <ArrowUpRight size={15} />
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="form-group-modern">
+                <label className="form-label" htmlFor="auth-email">
+                  {view === 'password' ? 'Email yoki @username' : 'Email manzil'}
+                </label>
+                <div className="input-with-icon">
+                  <Mail className="field-icon" size={15} />
+                  <input
+                    autoCapitalize="none"
+                    autoComplete={view === 'password' ? 'username' : 'email'}
+                    autoFocus={view !== 'start' || !showTelegram}
                     className="form-control"
-                    id="reset-new-password"
+                    disabled={view === 'reset' && resetCodeSent}
+                    id="auth-email"
+                    maxLength={100}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={view === 'password' ? 'email@example.com yoki @username' : 'email@example.com'}
+                    required
+                    spellCheck={false}
+                    type={view === 'password' ? 'text' : 'email'}
+                    value={email}
+                  />
+                </div>
+              </div>
+
+              {view === 'password' && (
+                <div className="form-group-modern">
+                  <div className="label-with-hint">
+                    <label className="form-label" htmlFor="auth-password">
+                      Parol
+                    </label>
+                    <button className="otp-link-btn" onClick={() => goTo('reset')} type="button">
+                      Parolni unutdingizmi?
+                    </button>
+                  </div>
+                  <input
+                    autoComplete="current-password"
+                    className="form-control"
+                    id="auth-password"
                     minLength={6}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Kamida 6 ta belgi"
                     required
                     type="password"
                     value={password}
                   />
                 </div>
-                <div className="form-group-modern">
-                  <label className="form-label" htmlFor="reset-confirm-password">
-                    Yangi parolni tasdiqlang *
-                  </label>
-                  <input
-                    className="form-control"
-                    id="reset-confirm-password"
-                    minLength={6}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Parolni qayta kiriting"
-                    required
-                    type="password"
-                    value={confirmPassword}
-                  />
-                </div>
-              </>
-            )}
-
-            <button className="button button-primary auth-submit-btn" disabled={loading} type="submit">
-              {loading ? (
-                <>
-                  <Loader2 className="animate-spin" size={15} /> Tekshirilmoqda...
-                </>
-              ) : mode === 'reset' ? (
-                <>
-                  Parolni yangilash <ArrowUpRight size={15} />
-                </>
-              ) : mode === 'login' ? (
-                <>
-                  Tasdiqlash va kirish <ArrowUpRight size={15} />
-                </>
-              ) : (
-                <>
-                  Tasdiqlash (+5 tanga) <ArrowUpRight size={15} />
-                </>
               )}
-            </button>
-          </div>
-        ) : (
-          <>
-            {mode === 'register' && (
-              <>
-                <div className="form-group-modern">
-                  <label className="form-label" htmlFor="auth-name">
-                    Ism va Familiya *
-                  </label>
-                  <div className="input-with-icon">
-                    <User className="field-icon" size={15} />
-                    <input
-                      autoFocus
-                      className="form-control"
-                      id="auth-name"
-                      maxLength={48}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Masalan: Dilshod Karimov"
-                      required
-                      type="text"
-                      value={name}
-                    />
-                  </div>
-                </div>
 
-                <div className="form-group-modern">
-                  <div className="label-with-hint">
-                    <label className="form-label" htmlFor="auth-username">
-                      Platformadagi @username *
+              {view === 'reset' && resetCodeSent && (
+                <>
+                  {sentBanner}
+                  <label className="form-label" style={{ textAlign: 'center', marginTop: 8 }}>
+                    6 xonali tasdiqlash kodi
+                  </label>
+                  {otpInputs}
+                  <div className="form-group-modern" style={{ marginTop: 6 }}>
+                    <label className="form-label" htmlFor="reset-new-password">
+                      Yangi parol
                     </label>
-                    <small className="hint-text">faqat a-z, 0-9, . va _</small>
-                  </div>
-                  <div className="username-field-wrap">
-                    <span className="username-prefix">@</span>
                     <input
-                      className={`form-control username-input ${
-                        usernameStatus?.available === true
-                          ? 'input-valid'
-                          : usernameStatus?.available === false
-                          ? 'input-invalid'
-                          : ''
-                      }`}
-                      id="auth-username"
-                      maxLength={24}
-                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))}
-                      placeholder="dilshod.uz"
+                      autoComplete="new-password"
+                      className="form-control"
+                      id="reset-new-password"
+                      minLength={6}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Kamida 6 ta belgi"
                       required
-                      type="text"
-                      value={username}
+                      type="password"
+                      value={password}
                     />
-                    {usernameStatus?.checking && (
-                      <span className="username-status-icon">
-                        <Loader2 className="animate-spin" size={14} />
-                      </span>
-                    )}
-                    {usernameStatus?.available === true && (
-                      <span className="username-status-icon status-ok" title="Username bo‘sh">
-                        <Check size={14} />
-                      </span>
-                    )}
-                    {usernameStatus?.available === false && (
-                      <span className="username-status-icon status-bad" title={usernameStatus.error}>
-                        <X size={14} />
-                      </span>
-                    )}
                   </div>
-                  {usernameStatus?.error && <small className="username-hint-error">{usernameStatus.error}</small>}
-                  {usernameStatus?.available && <small className="username-hint-ok">Bu username mavjud va bo‘sh</small>}
-                </div>
-
-                <div className="form-group-modern">
-                  <label className="form-label">Jinsingiz (ixtiyoriy)</label>
-                  <div className="gender-selector-row">
-                    <button
-                      className={`gender-select-btn ${gender === 'male' ? 'active' : ''}`}
-                      onClick={() => setGender('male')}
-                      type="button"
-                    >
-                      <User size={14} />
-                      <span>Erkak</span>
-                    </button>
-                    <button
-                      className={`gender-select-btn ${gender === 'female' ? 'active' : ''}`}
-                      onClick={() => setGender('female')}
-                      type="button"
-                    >
-                      <User size={14} />
-                      <span>Ayol</span>
-                    </button>
-                    <button
-                      className={`gender-select-btn ${gender === 'other' ? 'active' : ''}`}
-                      onClick={() => setGender('other')}
-                      type="button"
-                    >
-                      <span>Ko‘rsatmaslik</span>
-                    </button>
+                  <div className="form-group-modern">
+                    <label className="form-label" htmlFor="reset-confirm-password">
+                      Yangi parolni tasdiqlang
+                    </label>
+                    <input
+                      autoComplete="new-password"
+                      className="form-control"
+                      id="reset-confirm-password"
+                      minLength={6}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      required
+                      type="password"
+                      value={confirmPassword}
+                    />
                   </div>
-                </div>
-                <input
-                  aria-hidden="true"
-                  autoComplete="off"
-                  name="website"
-                  onChange={(e) => setHoneypotWebsite(e.target.value)}
-                  style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, opacity: 0 }}
-                  tabIndex={-1}
-                  type="text"
-                  value={honeypotWebsite}
-                />
-              </>
-            )}
-
-            <div className="form-group-modern">
-              <label className="form-label" htmlFor="auth-email">
-                {mode === 'login' && loginMethod === 'password'
-                  ? 'Email manzil yoki @username *'
-                  : 'Email manzil *'}
-              </label>
-              <div className="input-with-icon">
-                <Mail className="field-icon" size={15} />
-                <input
-                  autoFocus={mode === 'login'}
-                  className="form-control"
-                  id="auth-email"
-                  maxLength={100}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={
-                    mode === 'login' && loginMethod === 'password'
-                      ? 'email@example.com yoki @username'
-                      : 'email@example.com'
-                  }
-                  required
-                  type={mode === 'login' && loginMethod === 'password' ? 'text' : 'email'}
-                  value={email}
-                />
-              </div>
-            </div>
-
-            {(mode === 'register' || (mode === 'login' && loginMethod === 'password')) && (
-              <div className="form-group-modern">
-                <div className="label-with-hint">
-                  <label className="form-label" htmlFor="auth-password">
-                    Parol *
-                  </label>
-                  {mode === 'login' && loginMethod === 'password' && (
-                    <button
-                      className="otp-link-btn"
-                      onClick={() => {
-                        setMode('reset')
-                        setPassword('')
-                        setConfirmPassword('')
-                        resetOtpState()
-                      }}
-                      type="button"
-                    >
-                      Parolni unutdingizmi?
-                    </button>
-                  )}
-                </div>
-                <input
-                  className="form-control"
-                  id="auth-password"
-                  minLength={6}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Kamida 6 ta belgi"
-                  required
-                  type="password"
-                  value={password}
-                />
-              </div>
-            )}
-
-            {mode === 'register' && (
-              <div className="form-group-modern">
-                <label className="form-label" htmlFor="auth-confirm-password">
-                  Parolni tasdiqlang *
-                </label>
-                <input
-                  className="form-control"
-                  id="auth-confirm-password"
-                  minLength={6}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Parolni qayta kiriting"
-                  required
-                  type="password"
-                  value={confirmPassword}
-                />
-              </div>
-            )}
-
-            <button className="button button-primary auth-submit-btn" disabled={loading} type="submit">
-              {loading ? (
-                <>
-                  <Loader2 className="animate-spin" size={15} /> Kutilmoqda...
-                </>
-              ) : mode === 'reset' ? (
-                <>
-                  Tiklash kodini yuborish <ArrowUpRight size={15} />
-                </>
-              ) : mode === 'login' && loginMethod === 'password' ? (
-                <>
-                  Kirish <ArrowUpRight size={15} />
-                </>
-              ) : (
-                <>
-                  Emailga 6 xonali kod yuborish <ArrowUpRight size={15} />
                 </>
               )}
-            </button>
 
-            {mode === 'login' && loginMethod === 'otp' && (
+              <button className="button button-primary auth-submit-btn" disabled={loading} type="submit">
+                {loading ? (
+                  <>
+                    <Loader2 className="animate-spin" size={15} /> Kutilmoqda...
+                  </>
+                ) : view === 'password' ? (
+                  <>
+                    Kirish <ArrowUpRight size={15} />
+                  </>
+                ) : view === 'reset' ? (
+                  <>
+                    {resetCodeSent ? 'Parolni saqlash' : 'Kod yuborish'} <ArrowUpRight size={15} />
+                  </>
+                ) : (
+                  <>
+                    Davom etish <ArrowUpRight size={15} />
+                  </>
+                )}
+              </button>
+
               <button
-                className="otp-link-btn"
-                onClick={() => {
-                  setMode('reset')
-                  setPassword('')
-                  setConfirmPassword('')
-                  resetOtpState()
-                }}
-                style={{ alignSelf: 'center', marginTop: 8 }}
+                className="otp-link-btn auth-alt-link"
+                onClick={() => goTo(view === 'start' ? 'password' : 'start')}
                 type="button"
               >
-                Parolni unutdingizmi? Tiklash
+                {view === 'start' ? 'Parol bilan kirish' : '← Kod bilan kirish'}
               </button>
-            )}
-
-            {mode === 'reset' && (
-              <button
-                className="otp-link-btn"
-                onClick={() => {
-                  setMode('login')
-                  resetOtpState()
-                }}
-                style={{ alignSelf: 'center', marginTop: 8 }}
-                type="button"
-              >
-                ← Kirishga qaytish
-              </button>
-            )}
-          </>
-        )}
-      </form>
+            </>
+          )}
+        </form>
       )}
 
-      {!otpStep && !tgStep && mode !== 'reset' && (
-        <>
-          <div className="auth-divider">
-            <span />
-            yoki tezkor kirish
-            <span />
-          </div>
-
-          <div className="social-auth-stack">
-            <button
-              className="google-button social-google-btn"
-              disabled={loading || tgBusy}
-              onClick={handleGoogleSignIn}
-              type="button"
-            >
-              <svg aria-hidden="true" className="social-google-svg" height="17" viewBox="0 0 24 24" width="17">
-                <path
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  fill="#4285F4"
-                />
-                <path
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  fill="#34A853"
-                />
-                <path
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                  fill="#FBBC05"
-                />
-                <path
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                  fill="#EA4335"
-                />
-              </svg>
-              <span>Google orqali kirish</span>
-            </button>
-
-            <button
-              className="telegram-button-fallback"
-              disabled={loading || tgBusy}
-              onClick={openTelegramStep}
-              type="button"
-            >
-              <Send size={14} />
-              <span>Telegram orqali kirish</span>
-            </button>
-          </div>
-        </>
+      {view === 'start' ? (
+        <p className="privacy-note auth-terms-note">
+          Davom etish orqali <a href="/terms" target="_blank">Shartlar</a> va{' '}
+          <a href="/privacy" target="_blank">Maxfiylik siyosati</a>ga rozilik bildirasiz.
+        </p>
+      ) : (
+        <p className="privacy-note">
+          <ShieldCheck aria-hidden="true" size={13} /> Ma’lumotlaringiz xavfsiz va shifrlangan holda saqlanadi
+        </p>
       )}
-
-      <p className="privacy-note">
-        <ShieldCheck aria-hidden="true" size={13} /> Ma’lumotlaringiz xavfsiz va shifrlangan holda saqlanadi
-      </p>
     </ModalFrame>
   )
 }
